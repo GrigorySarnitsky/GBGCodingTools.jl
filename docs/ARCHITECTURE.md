@@ -280,9 +280,9 @@ run the owner asked for, and then fixes and verifies without asking again [R1, R
    by "…" is in no file; the diff stage made the one real catch. Ruled: one verifier that sees both, per place.]
 6. **Grade.** A program applies the verdicts. Every verdict except `NOT_FIXED` needs a quote found in the current
    text, each "…"-separated span on its own, or it becomes `NOT_FIXED`, the demotion written on the `DocFix`; so is
-   a finding no verifier answered for. `HIDES_CODE_DEFECT` reverts the pass's commits for the finding and asks the
-   owner, unless he answered "fix the documentation instead", when the edit stands. `MADE_WORSE` leaves the edit
-   and asks him about it. `NOT_A_DEFECT` closes the finding for this run, listed but never stored.
+   a finding no verifier answered for. `HIDES_CODE_DEFECT` and `MADE_WORSE` revert nothing: the edit stays, the
+   owner is asked, and the finding waits on his answer. `NOT_A_DEFECT` closes the finding for this run, listed
+   but never stored.
 7. **Passes.** One by default [ruled 2026-09-26: a second pass over unchanged text moved 22% of the verdicts by variance,
    at a third of the first pass's cost; four was the cap before]. A fix stage that committed nothing closes the run, and what
    is still open goes to the owner's queue.

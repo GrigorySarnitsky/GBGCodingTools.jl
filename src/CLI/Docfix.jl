@@ -151,7 +151,7 @@ failed. An unreadable config throws, which the CLI reports as exit 2. Returns th
 
 While a run is open the finding is required. Everything the pass machinery does afterwards is keyed on
 that trailer: the verifier reading the diff is handed the diff of the commits that name its finding, and
-a fix that describes wrong code is reverted by reverting them. A fix committed without it is invisible to
+the gate that ends a fix stage counts them. A fix committed without it is invisible to
 both — it is never verified, its finding stays open into the next pass, and nothing says why. That is
 not a fault a message can warn about after the fact, because by then the commit exists and the trailer
 cannot be added without rewriting history the run has already read.

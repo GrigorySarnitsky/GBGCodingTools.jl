@@ -1054,8 +1054,7 @@ const GUARD_TRAILER = "GBG-Docfix: guarded"
     FINDING_TRAILER
 
 The trailer `gbg docfix commit --finding <id>` writes: which finding a guarded commit fixed. The pass
-machinery finds a finding's commits by it — to hand the diff verifier the diff, and to revert a fix that
-describes wrong code.
+machinery finds a finding's commits by it, to hand the diff verifier the diff.
 """
 const FINDING_TRAILER = "GBG-Docfix-Finding: "
 

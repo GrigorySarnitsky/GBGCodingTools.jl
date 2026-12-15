@@ -137,11 +137,12 @@ function answer(root::AbstractString, id::AbstractString, option::AbstractString
         settled && option != NOT_A_DEFECT &&
             (println(io, "answer: refused — --settled means the reader was wrong, which `", option, "` does not say"); return 2)
         if option == R.DOCS_ANSWER
-            # the edit is made again before the answer is recorded, so an edit that cannot be made leaves
-            # the question standing; and never while a run is open, whose collect the commit would block
-            open_run_here(root) === nothing ||
-                (println(io, "answer: refused — a run is open; answer this once it has closed, since re-making the edit commits"); return 2)
+            # An edit a grade before 2026-12-15 reverted is made again before the answer is recorded, so an edit
+            # that cannot be made leaves the question standing; and never while a run is open, whose
+            # collect the commit would block. Since then the edit is never reverted, and nothing is made.
             undone = R.reverts_of(root, run.first_commit, fid; run)
+            isempty(undone) || open_run_here(root) === nothing ||
+                (println(io, "answer: refused — a run is open; answer this once it has closed, since re-making the edit commits"); return 2)
             # All or none: a revert made before one that failed is taken back, or the answer that said
             # nothing was recorded left HEAD moved and every retry failing (found in review, 2026-09-24).
             saved = R.head_commit(root)
@@ -170,7 +171,7 @@ function answer(root::AbstractString, id::AbstractString, option::AbstractString
     end
     if of_run && option == R.DOCS_ANSWER
         println(io, remade ? "answer: the reverted edit is made again and stands; the finding is closed." :
-                             "answer: no reverted edit of it was found to make again; the finding is closed.")
+                             "answer: the text stands as it is, and the finding is closed.")
         if remade
             # The edit made again may have fixed other findings too; each stays as its record says, open or
             # waiting on its own answer, and a later review judges it on the text as it now stands. Nothing
@@ -190,9 +191,12 @@ function answer(root::AbstractString, id::AbstractString, option::AbstractString
     elseif of_run && option in (R.CODE_ANSWER, R.OWNER_ANSWER)
         # onto the owner's list, which no close rewrites: the finding lives only in its run's record, and
         # a line on the tool's section was erased at the next close (review, 2026-09-23)
-        _, run, _ = found
+        _, run, q0 = found
         f = run.findings[findfirst(x -> R.code_question_id(run, x.id) == id, run.findings)]
-        owner_line!(root, "- [ ] " * f.id * " " * one_line(f.draft.claim) * (isempty(direction) ? "" : " — " * one_line(direction)))
+        # the code is his to change, and since 2026-12-15 the text describing the wrong behaviour is still there
+        stands = option == R.CODE_ANSWER && occursin("the text stands until you answer", q0.context)
+        owner_line!(root, "- [ ] " * f.id * " " * one_line(f.draft.claim) * (isempty(direction) ? "" : " — " * one_line(direction)) *
+                          (stands ? " — the documentation now describes the behaviour to be changed; change it with the code" : ""))
         println(io, "answer: the finding is on the owner's list in .claude/WORK_QUEUE.md, under \"", OWNER_HEADING, "\".")
     end
     if deferred
