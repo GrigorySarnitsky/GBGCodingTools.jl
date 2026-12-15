@@ -468,7 +468,7 @@ function collect_results(root::AbstractString, id::AbstractString, cfg::Model.Co
         for r in get(args, "roles", []); expected[String(r["key"])] = kind_of_role(args, r); end
     end
     findings = Tuple{String,Model.FindingDraft}[]
-    verdicts = Dict{String,Tuple{String,String}}()
+    verdicts = Dict{String,Tuple{String,String,String}}()
     wrote = String[]
     arrived = 0
     # What the driver returned, saved by the session beside the results: the fallback for a role whose
@@ -499,7 +499,7 @@ function collect_results(root::AbstractString, id::AbstractString, cfg::Model.Co
                 v isa AbstractDict || continue
                 fid = String(get(v, "finding", "")); vv = String(get(v, "verdict", ""))
                 (isempty(fid) || isempty(vv)) && continue
-                verdicts[fid] = (vv, String(get(v, "quote", "")))
+                verdicts[fid] = (vv, String(get(v, "quote", "")), String(something(get(v, "reason", ""), "")))
             end
             push!(wrote, role)
             continue

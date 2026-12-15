@@ -186,6 +186,15 @@ function answer(root::AbstractString, id::AbstractString, option::AbstractString
         end
     elseif of_run && option == R.STANDS_ANSWER
         println(io, "answer: the edit stands as it is, and the finding is closed.")
+    elseif of_run && option == R.RULED_ANSWER && found[3].decision in (R.CODE_DECISION, R.WORSE_DECISION)
+        # The repair is the session's, on his judgement, and it is made from all three: the text as it was,
+        # the edit judged against, and what the verifier said of it (the owner, 2026-12-15).
+        fid = replace(id, r"-code$" => "")
+        println(io, "answer: the repair of ", fid, " is the session's, on your ruling. Read all of this before editing:")
+        for line in split(found[3].exhibit, '\n'; keepempty = false); println(io, "    ", line); end
+        println(io, "  `git show <commit>` on each commit above gives the text as it was and the edit judged against.")
+        isempty(direction) || println(io, "  Your direction: ", one_line(direction))
+        println(io, "answer: commit the repair with `gbg docfix commit --finding ", fid, "`; that closes the finding on your ruling, and no verifier reads it.")
     elseif of_run && option == R.RULED_ANSWER
         println(io, "answer: the finding is the fixer's again, to be made as you say; commit it with `gbg docfix commit --finding ", fid, "`, and a verifier closes it.")
     elseif of_run && option in (R.CODE_ANSWER, R.OWNER_ANSWER)

@@ -112,7 +112,7 @@ function reader_found(root, id, role, claim; file = "docs/src/index.md", quote_ 
 end
 
 """Write one verifier's verdict, as the driver would have written it, for the current stage."""
-function verifier_said(root, id, stage, finding, verdict; quote_ = "")
+function verifier_said(root, id, stage, finding, verdict; quote_ = "", reason = "")
     # One verifier per unit answers for every finding of it: the result file is the role's whose
     # finding list names this finding, and holds one verdict per finding.
     args = G.JSON3.read(read(AGENTS.arguments_path(root, id), String), Dict{String,Any})
@@ -122,7 +122,8 @@ function verifier_said(root, id, stage, finding, verdict; quote_ = "")
     path = joinpath(AGENTS.results_dir(root, id), key * ".json")
     have = isfile(path) ? G.JSON3.read(read(path, String), Dict{String,Any}) : Dict{String,Any}("verdicts" => Any[])
     vs = Any[v for v in get(have, "verdicts", Any[]) if String(get(v, "finding", "")) != finding]
-    push!(vs, Dict("finding" => finding, "verdict" => verdict, "quote" => quote_))
+    push!(vs, isempty(reason) ? Dict("finding" => finding, "verdict" => verdict, "quote" => quote_) :
+                                 Dict("finding" => finding, "verdict" => verdict, "quote" => quote_, "reason" => reason))
     mkpath(dirname(path))
     write(path, G.JSON3.write(Dict("verdicts" => vs)))
 end
@@ -957,7 +958,7 @@ end
             @test isempty(run.unreverted) && isempty(RUNS.reverted(root, run.first_commit))
             q = only(run.questions)
             @test occursin("judged worse", q.decision) && occursin("The verifier pointed at: The grid is a lattice.", q.exhibit)
-            @test [o.label for o in q.options] == [RUNS.OWNER_ANSWER, RUNS.STANDS_ANSWER]   # no ruling: no verifier would read the repair
+            @test [o.label for o in q.options] == [RUNS.RULED_ANSWER, RUNS.OWNER_ANSWER, RUNS.STANDS_ANSWER]   # no ruling: no verifier would read the repair
             shown = IOBuffer(); G.Answer.ask(root; io = shown)
             @test occursin("The edit is in:", String(take!(shown)))                          # the exhibit reaches the owner
             @test RUNS.parked(run, fid) && isempty(RUNS.workable(run))
@@ -1071,6 +1072,53 @@ end
             @test G.Answer.answer(root, RUNS.code_question_id(RUNS.load(root, id), fid), "fix the documentation instead"; io = out) == 0
             @test occursin("the text stands as it is", String(take!(out)))
             @test RUNS.head_commit(root) == head && RUNS.closed(RUNS.load(root, id), fid)
+        end
+    end
+
+    # The owner judges and the session repairs (2026-12-15): his "fix it on my ruling" hands the session the
+    # finding, the verifier's reason and the commit holding the old text and the edit, and the repair's
+    # commit closes the finding with no verifier — in the open run, and after it has closed.
+    @testset "a fix judged against is repaired on the owner's ruling, which closes it" begin
+        for verdict in ("MADE_WORSE", "HIDES_CODE_DEFECT"), closed_first in (false, true)
+            package() do root, gg
+                id, fid = with_one_finding(root)
+                G.Run.next(root; io = devnull)
+                fixed_as(root, fid, "The grid is a lattice.")
+                sha = RUNS.head_commit(root)
+                G.Run.next(root; io = devnull)
+                verifier_said(root, id, "verify", fid, verdict; quote_ = "The grid is a lattice.",
+                              reason = "The old text said the grid is spectral, and the fix lost that.")
+                out = IOBuffer(); G.Run.collect(root; io = out)
+                @test !occursin("does not read as it should", String(take!(out)))
+                run = RUNS.load(root, id)
+                q = only(run.questions)
+                @test occursin("The verifier said: The old text said the grid is spectral", q.exhibit)
+                @test "fix it on my ruling" in [o.label for o in q.options]
+                if closed_first
+                    to_close(root, id); G.Run.close_run(root; io = devnull)
+                    gg("add", "--all", "."); gg("commit", "-q", "-m", "the run, closed")
+                end
+                out = IOBuffer()
+                @test G.Answer.answer(root, q.id, "fix it on my ruling"; io = out, direction = "say both") == 0
+                said = String(take!(out))
+                @test occursin("The verifier said:", said) && occursin(first(sha, 8), said) && occursin("git show", said)
+                @test occursin("say both", said) && occursin("--finding " * fid, said)
+                @test !RUNS.closed(RUNS.load(root, id), fid)                 # not before the repair is made
+                closed_first && (gg("add", "--all", "."); gg("commit", "-q", "-m", "answered"))
+                idx = joinpath(root, "docs", "src", "index.md")
+                write(idx, replace(read(idx, String), "The grid is a lattice." => "The grid is a spectral lattice."))
+                out = IOBuffer()
+                @test G.Docfix.commit(root, "repair of " * fid; io = out, finding = fid) == 0
+                @test occursin("closed on the owner's ruling", String(take!(out)))
+                run = RUNS.load(root, id)
+                @test RUNS.closed(run, fid) && run.fixes[end].note == RUNS.REPAIRED_NOTE
+                @test run.fixes[end].commit == RUNS.head_commit(root)
+                if !closed_first
+                    to_close(root, id)
+                    @test G.Run.close_run(root; io = devnull) == 0           # nothing open: the run ends clean
+                    @test occursin("The grid is a spectral lattice.", read(idx, String))
+                end
+            end
         end
     end
 

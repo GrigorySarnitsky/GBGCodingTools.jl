@@ -857,6 +857,7 @@ function grade(root::AbstractString, run::Model.Run, verdicts; cfg::Model.Config
     for f in todo
         answered = haskey(verdicts, f.id)
         v, quote_ = answered ? verdicts[f.id] : ("NOT_FIXED", "")
+        reason = answered && length(verdicts[f.id]) > 2 ? one_line(verdicts[f.id][3]) : ""
         note = answered ? "" : "no verifier answered for it"
         if !(v in VERDICTS)
             note = "the verifier answered `$v`, which is not a verdict; read as NOT_FIXED"
@@ -869,7 +870,7 @@ function grade(root::AbstractString, run::Model.Run, verdicts; cfg::Model.Config
         graded[f.id] = getfield(Model.Verdict, Symbol(v))
         push!(fixes, Model.DocFix(finding = f.id, pass = run.passes,
                                   commit = isempty(own[f.id]) ? "" : first(own[f.id]), blind = graded[f.id], note = note,
-                                  span = String(quote_)))
+                                  span = String(quote_), reason = reason))
     end
     # Neither verdict against a fix reverts it (2026-12-15): the edit stays and the owner is asked. One
     # question per finding: parked, answered "fix it on my ruling", fixed and judged again, the finding
@@ -880,7 +881,7 @@ function grade(root::AbstractString, run::Model.Run, verdicts; cfg::Model.Config
         verdict = graded[f.id]
         verdict in (Model.Verdict.HIDES_CODE_DEFECT, Model.Verdict.MADE_WORSE) || continue
         verdict === Model.Verdict.MADE_WORSE && isempty(own[f.id]) && continue      # no edit of the pass to ask about
-        said = fixes[findlast(x -> x.finding == f.id, fixes)].span
+        said = fixes[findlast(x -> x.finding == f.id, fixes)]
         q = put_question((verdict === Model.Verdict.MADE_WORSE ? worse_question : code_question)(root, f, run, own[f.id], said), cfg; io)
         k = findfirst(x -> x.id == q.id, questions)
         if k !== nothing && questions[k].answer !== nothing
@@ -965,30 +966,31 @@ end
 
 # The question a `HIDES_CODE_DEFECT` verdict puts: the documentation describes code that looks wrong, the
 # edit stays, and the owner says which half is right.
-function code_question(root::AbstractString, f::Model.Finding, run::Model.Run, commits::AbstractVector, said::AbstractString)
+function code_question(root::AbstractString, f::Model.Finding, run::Model.Run, commits::AbstractVector, said::Model.DocFix)
     Model.Question(id = Runs.code_question_id(run, f.id),
                    decision = CODE_DECISION,
                    context = "The documentation now describes what the code does, and the verifier reading it believes the code itself is wrong. Nothing was undone: the text stands until you answer." *
                              also_undone(root, f, run, commits),
                    options = [Model.Option(Runs.CODE_ANSWER, "the code is yours to change, and this text with it: the finding goes on your list", true),
                               Model.Option(Runs.DOCS_ANSWER, "the text stands, and the finding is closed", false),
+                              Model.Option(Runs.RULED_ANSWER, RULED_HOW, false),
                               Model.Option(Runs.NOT_A_DEFECT_ANSWER, "nothing changes, and the finding is closed", false)],
                    exhibit = about(root, f, run, commits, said))
 end
 
-"What a `HIDES_CODE_DEFECT` verdict asks the owner; his answer is acted on by it."
-const CODE_DECISION = "Is the code right here, or the documentation?"
+const CODE_DECISION = Runs.CODE_DECISION
 
 # What a verdict's question shows beside its sentence: the finding, the words the verifier pointed at, and
 # the commits holding the edit, each with how many other findings it also fixed.
-function about(root::AbstractString, f::Model.Finding, run::Model.Run, commits::AbstractVector, said::AbstractString)
+function about(root::AbstractString, f::Model.Finding, run::Model.Run, commits::AbstractVector, said::Model.DocFix)
     held = String[]
     for c in commits
         others = length(setdiff(Runs.fixed_by(root, run, c), [f.id]))
         push!(held, "  " * first(c, 8) * (others == 0 ? "" : ", which also holds the fix of $others other finding" * (others == 1 ? "" : "s")))
     end
     return f.draft.claim * "\n" * join(["$(l.file): $(l.text)" for l in f.draft.locations], "\n") *
-           (isempty(strip(said)) ? "" : "\nThe verifier pointed at: " * one_line(said)) *
+           (isempty(strip(said.reason)) ? "" : "\nThe verifier said: " * one_line(said.reason)) *
+           (isempty(strip(said.span)) ? "" : "\nThe verifier pointed at: " * one_line(said.span)) *
            (isempty(held) ? "" : "\nThe edit is in:\n" * join(held, "\n"))
 end
 
@@ -1001,20 +1003,23 @@ end
 # The question a `MADE_WORSE` verdict puts: the fix is in the tree, a verifier called it worse than the text
 # it replaced, and the owner says what becomes of it. The commits are in the exhibit, with how many other
 # findings each also fixed, since undoing one undoes those too.
-function worse_question(root::AbstractString, f::Model.Finding, run::Model.Run, commits::AbstractVector, said::AbstractString)
+function worse_question(root::AbstractString, f::Model.Finding, run::Model.Run, commits::AbstractVector, said::Model.DocFix)
     Model.Question(id = Runs.code_question_id(run, f.id),
                    decision = WORSE_DECISION,
                    context = "The verifier that read the fix said it broke something the old text had right. Nothing was undone: the edit stands until you answer." *
                              also_undone(root, f, run, commits),
-                   # no third answer sending it back to the fixer: the review has one pass, and no verifier
-                   # would read the repair
-                   options = [Model.Option(Runs.OWNER_ANSWER, "the repair or the undoing is yours: the finding goes on your list, and the run leaves it", true),
+                   options = [Model.Option(Runs.RULED_ANSWER, RULED_HOW, true),
+                              Model.Option(Runs.OWNER_ANSWER, "the repair or the undoing is yours: the finding goes on your list, and the run leaves it", false),
                               Model.Option(Runs.STANDS_ANSWER, "the verifier was wrong: nothing changes, and the finding is closed", false)],
                    exhibit = about(root, f, run, commits, said))
 end
 
-"What a `MADE_WORSE` verdict asks the owner; the close knows such a question by it."
-const WORSE_DECISION = "What becomes of a fix that was judged worse than the text it replaced and is still in place?"
+const WORSE_DECISION = Runs.WORSE_DECISION
+
+# The owner judges and the session repairs (2026-12-15): the repair is made from the text as it was, the
+# rejected edit and the verifier's words, and his ruling closes the finding, since the review has one
+# pass and no verifier would read it.
+const RULED_HOW = "the session repairs the text as your --direction says, reading the old text, the edit and the verifier's words; the finding is closed on your ruling"
 
 """
     close_run(root; io = stdout) -> Int

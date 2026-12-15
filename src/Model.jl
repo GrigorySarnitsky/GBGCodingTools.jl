@@ -842,10 +842,11 @@ One documentation-fixer attempt at one finding, with the program and agent judge
 - `commit` — the commit it landed in.
 - `formula_edit` — whether it changed mathematics, which needs agreement and a numeric check.
 - `blind` — the verifier's verdict (one verifier, with the diff, since 2026-09-26).
-- `with_diff` — a second verifier's verdict in records from before that; `nothing` since.
+- `with_diff` — a second verifier's verdict in older records; `nothing` since.
 - `agreeing_code` — the code the fixer quoted as agreeing with the new text.
-- `span` — what the verifier quoted, in the form it was shown.
-- `note` — what the program did to the verdict: demoted, or unanswered.
+- `span` — the verifier's quote, as shown.
+- `note` — what the program did to the verdict.
+- `reason` — why the verifier judged against the fix.
 """
 Base.@kwdef struct DocFix
     finding::String
@@ -857,6 +858,7 @@ Base.@kwdef struct DocFix
     agreeing_code::Union{Location,Nothing} = nothing
     note::String = ""
     span::String = ""
+    reason::String = ""
 end
 
 """

@@ -305,6 +305,12 @@ function commit(root::AbstractString, message::AbstractString; io::IO = stdout,
         return 3
     end
     println(io, "docfix: committed ", length(rs), " file(s).")
+    # A repair the owner ruled on after a verdict against the first fix closes its finding here: the
+    # review has one pass, and no verifier would read it (the owner, 2026-12-15).
+    sha = something(Git.run(root, "rev-parse", "HEAD"), "")
+    for x in ids
+        Orchestration.Runs.repaired!(root, x, String(strip(sha))) && println(io, "docfix: ", x, " is closed on the owner's ruling.")
+    end
     for r in rs; println(io, "  - ", r.path, r in overridden ? "  (on the owner's ruling: " * r.reason * ")" : ""); end
     return 0
 end

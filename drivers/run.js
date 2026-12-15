@@ -161,6 +161,9 @@ function verifierBrief(role) {
     'and the decisive QUOTE (at most 25 words, ONE verbatim span exactly as it appears in the CURRENT text',
     '— never from the diff, never two fragments joined by "…", never a paraphrase). A verdict whose quote',
     'is not in the text counts as NOT_FIXED. A finding you leave out is graded NOT_FIXED.',
+    'With MADE_WORSE or HIDES_CODE_DEFECT give a REASON too, in one or two sentences: what the fix broke',
+    'that the old text had right, or why the code looks wrong. The owner decides on it, and whoever',
+    'repairs the text reads it beside the old text and the fix.',
   ].join('\n');
 }
 

@@ -400,6 +400,38 @@ the finding is not raised again; here the finding was real, and the verifier is 
 """
 const STANDS_ANSWER = "the edit stands"
 
+"What a `HIDES_CODE_DEFECT` verdict asks the owner."
+const CODE_DECISION = "Is the code right here, or the documentation?"
+"What a `MADE_WORSE` verdict asks the owner."
+const WORSE_DECISION = "What becomes of a fix that was judged worse than the text it replaced and is still in place?"
+
+"The note on a repair made on the owner's ruling, which closes its finding with no verifier."
+const REPAIRED_NOTE = "repaired on the owner's ruling; no verifier read it"
+
+"""
+    repaired!(root, fid, sha) -> Bool
+
+Closes a finding on the owner's ruling: he answered a verdict against its fix with `fix it on my
+ruling`, and the repair is committed.
+
+# Arguments
+
+- `root` — the package root.
+- `fid` — the finding's id.
+- `sha` — the repair's commit.
+
+Returns whether such a ruling stood; the record is written where it was read, open run or closed.
+"""
+function repaired!(root::AbstractString, fid::AbstractString, sha::AbstractString)
+    found = question_of(root, fid * "-code")
+    found === nothing && return false
+    _, run, q = found
+    (q.answer == RULED_ANSWER && q.decision in (CODE_DECISION, WORSE_DECISION)) || return false
+    fix = Model.DocFix(finding = fid, pass = run.passes, commit = sha, blind = Model.Verdict.FIXED, note = REPAIRED_NOTE)
+    write_record(root, Model.Run(; (f => (f === :fixes ? vcat(run.fixes, [fix]) : getfield(run, f)) for f in fieldnames(Model.Run))...))
+    return true
+end
+
 "Whether the owner took the finding as his own to change: `fix the code` or `I make the change`."
 owner_took(run::Model.Run, id::AbstractString) = answer_of(run, id) in (CODE_ANSWER, OWNER_ANSWER)
 
@@ -755,7 +787,7 @@ as_dict(r::Model.Run) = Dict{String,Any}(
                                   "formula_edit" => f.formula_edit, "blind" => String(Symbol(f.blind)),
                                   "with_diff" => f.with_diff === nothing ? nothing : String(Symbol(f.with_diff)),
                                   "agreeing_code" => f.agreeing_code === nothing ? nothing : loc_dict(f.agreeing_code),
-                                  "note" => f.note, "quote" => f.span)
+                                  "note" => f.note, "quote" => f.span, "reason" => f.reason)
                 for f in r.fixes],
     "usage" => [Dict{String,Any}("stage" => u.stage, "pass" => u.pass, "agents" => u.agents, "input" => u.input,
                                  "cache_write" => u.cache_write, "cache_read" => u.cache_read, "output" => u.output)
@@ -818,7 +850,7 @@ function from_dict(d::AbstractDict)
                                                        getfield(Model.Verdict, Symbol(f["with_diff"])),
                                            agreeing_code = get(f, "agreeing_code", nothing) === nothing ? nothing :
                                                            loc_of(f["agreeing_code"]),
-                                           note = get(f, "note", ""), span = get(f, "quote", ""))
+                                           note = get(f, "note", ""), span = get(f, "quote", ""), reason = get(f, "reason", ""))
                               for f in get(d, "fixes", [])],
                      usage = [Model.Usage(stage = String(get(u, "stage", "")), pass = get(u, "pass", 0),
                                           agents = get(u, "agents", 0), input = get(u, "input", 0),
