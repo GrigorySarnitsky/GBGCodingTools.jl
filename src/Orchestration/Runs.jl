@@ -409,7 +409,7 @@ const WORSE_DECISION = "What becomes of a fix that was judged worse than the tex
 const REPAIRED_NOTE = "repaired on the owner's ruling; no verifier read it"
 
 """
-    repaired!(root, fid, sha) -> Bool
+    repaired!(root, fid, sha; open_id = nothing) -> Bool
 
 Closes a finding on the owner's ruling: he answered a verdict against its fix with `fix it on my
 ruling`, and the repair is committed.
@@ -419,13 +419,17 @@ ruling`, and the repair is committed.
 - `root` — the package root.
 - `fid` — the finding's id.
 - `sha` — the repair's commit.
+- `open_id` — the run open here, if any: a finding it carried from the run that asked is its own to
+  verify, and nothing is closed.
 
 Returns whether such a ruling stood; the record is written where it was read, open run or closed.
 """
-function repaired!(root::AbstractString, fid::AbstractString, sha::AbstractString)
+function repaired!(root::AbstractString, fid::AbstractString, sha::AbstractString; open_id = nothing)
     found = question_of(root, fid * "-code")
     found === nothing && return false
-    _, run, q = found
+    rid, run, q = found
+    (open_id === nothing || open_id == rid) || return false
+    closed(run, fid) && return false
     (q.answer == RULED_ANSWER && q.decision in (CODE_DECISION, WORSE_DECISION)) || return false
     fix = Model.DocFix(finding = fid, pass = run.passes, commit = sha, blind = Model.Verdict.FIXED, note = REPAIRED_NOTE)
     write_record(root, Model.Run(; (f => (f === :fixes ? vcat(run.fixes, [fix]) : getfield(run, f)) for f in fieldnames(Model.Run))...))
@@ -781,7 +785,7 @@ as_dict(r::Model.Run) = Dict{String,Any}(
     "agent_launches" => r.agent_launches, "tokens" => r.tokens, "stop" => String(Symbol(r.stop)),
     "readers" => String(r.readers), "passes" => r.passes,
     "scope" => String(r.scope), "base" => r.base, "driver" => r.driver, "dropped" => r.dropped, "unreverted" => r.unreverted, "silent" => r.silent, "rulebook" => r.rulebook,
-    "pass_since" => r.pass_since, "dropped_ids" => r.dropped_ids, "licences" => r.licences, "ruled" => r.ruled, "covered" => r.covered, "credited" => r.credited,
+    "pass_since" => r.pass_since, "dropped_ids" => r.dropped_ids, "licences" => r.licences, "ruled" => r.ruled, "covered" => r.covered, "credited" => r.credited, "standing" => r.standing,
     "questions" => [question_dict(q) for q in r.questions],
     "fixes" => [Dict{String,Any}("finding" => f.finding, "pass" => f.pass, "commit" => f.commit,
                                   "formula_edit" => f.formula_edit, "blind" => String(Symbol(f.blind)),
@@ -863,6 +867,7 @@ function from_dict(d::AbstractDict)
                      ruled = String[String(x) for x in get(d, "ruled", [])],
                      covered = String[String(x) for x in get(d, "covered", [])],
                      credited = String[String(x) for x in get(d, "credited", [])],
+                     standing = String[String(x) for x in get(d, "standing", [])],
                      passes = get(d, "passes", 0),
                      agent_launches = get(d, "agent_launches", 0), tokens = get(d, "tokens", nothing),
                      stop = getfield(Model.Stop, Symbol(get(d, "stop", "DONE"))),
@@ -1161,6 +1166,15 @@ The findings whose fixes `gbg run covered` recorded as also fixing the finding `
 """
 covering(run::Model.Run, id::AbstractString) =
     [String(last(split(e, '\t'; limit = 2))) for e in run.covered if startswith(e, id * "\t")]
+
+"""
+    stands(run, id) -> Bool
+
+Whether `gbg run covered --already` said, in the current pass of `run`, that the finding `id` is right
+in the text as it stands. The arguments are `run` and the finding's id. Returns the answer; its verifier
+judges the text with no diff.
+"""
+stands(run::Model.Run, id::AbstractString) = (id * "\t" * string(run.passes)) in run.standing
 
 """
     credited_shas(run, id) -> Vector{String}

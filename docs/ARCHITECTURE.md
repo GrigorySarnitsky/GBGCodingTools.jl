@@ -635,6 +635,7 @@ Base.@kwdef struct Run
     licences::Vector{String} = String[]; ruled::Vector{String} = String[]  # what a ruling licenses, and who ruled
     covered::Vector{String} = String[]        # a finding another's fix covered, and that finding (gbg run covered)
     credited::Vector{String} = String[]       # a finding and the commit made outside the guard that fixed it (--by-commit)
+    standing::Vector{String} = String[]       # a finding said to be right already, and the pass that said so (--already)
 end
 ```
 

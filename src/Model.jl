@@ -941,10 +941,9 @@ runs most often.
 
 - `licences` — each parked finding's id and a file its question showed the owner, tab-separated.
 - `ruled` — the findings the owner answered `fix it on my ruling`, kept whatever he answers later.
-- `covered` — each finding a fix of another covered, and that other finding's id, tab-separated, as
-  `gbg run covered` recorded it.
-- `credited` — each finding fixed by a commit made outside the guard, and that commit's full sha,
-  tab-separated, as `gbg run covered --by-commit` recorded it.
+- `covered` — each finding a fix of another covered, and that finding's id, tab-separated.
+- `credited` — each finding fixed by a commit made outside the guard, and its full sha, tab-separated.
+- `standing` — each finding said to be right already, and the pass that said so, tab-separated.
 """
 Base.@kwdef struct Run
     id::String
@@ -979,6 +978,7 @@ Base.@kwdef struct Run
     ruled::Vector{String} = String[]
     covered::Vector{String} = String[]
     credited::Vector{String} = String[]
+    standing::Vector{String} = String[]
 end
 
 end # module Model

@@ -136,6 +136,12 @@ function answer(root::AbstractString, id::AbstractString, option::AbstractString
         # wants the code or the documentation changed (review, 2026-09-23)
         settled && option != NOT_A_DEFECT &&
             (println(io, "answer: refused — --settled means the reader was wrong, which `", option, "` does not say"); return 2)
+        # The repair is committed for the finding, and while another run is open that commit is refused
+        # as no finding of its pass; the answer waits for the close, or the finding was ruled on and
+        # then in nobody's sight (found in review, 2026-12-15).
+        option == R.RULED_ANSWER && q.decision in (R.CODE_DECISION, R.WORSE_DECISION) &&
+            open_here !== nothing && run_id != open_here &&
+            (println(io, "answer: refused — run ", open_here, " is open, and the repair could not be committed in it; answer this once it has closed"); return 2)
         if option == R.DOCS_ANSWER
             # An edit a grade before 2026-12-15 reverted is made again before the answer is recorded, so an edit
             # that cannot be made leaves the question standing; and never while a run is open, whose
@@ -192,7 +198,8 @@ function answer(root::AbstractString, id::AbstractString, option::AbstractString
         fid = replace(id, r"-code$" => "")
         println(io, "answer: the repair of ", fid, " is the session's, on your ruling. Read all of this before editing:")
         for line in split(found[3].exhibit, '\n'; keepempty = false); println(io, "    ", line); end
-        println(io, "  `git show <commit>` on each commit above gives the text as it was and the edit judged against.")
+        occursin("The edit is in:", found[3].exhibit) &&
+            println(io, "  `git show <commit>` on each commit above gives the text as it was and the edit judged against.")
         isempty(direction) || println(io, "  Your direction: ", one_line(direction))
         println(io, "answer: commit the repair with `gbg docfix commit --finding ", fid, "`; that closes the finding on your ruling, and no verifier reads it.")
     elseif of_run && option == R.RULED_ANSWER

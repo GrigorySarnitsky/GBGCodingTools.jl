@@ -4,6 +4,27 @@ Every tag has one entry: version, date, and MAJOR | MINOR | PATCH. Entries up to
 carry "instruments affected" and "rates comparable", which the 2.0.0 line drops: the instruments are
 being rebuilt, and nothing measures a recall rate any more.
 
+## 2.8.0 — 2026-12-15
+
+MINOR, on the owner's word of 2026-12-15:
+
+- **No verdict reverts a commit.** `HIDES_CODE_DEFECT` now leaves the edit as `MADE_WORSE` does since
+  2.7.1, and asks the owner. `fix the documentation instead` closes the finding with nothing to make
+  again; `fix the code` puts it on his list with a note that the text still describes the behaviour to
+  be changed. A question from an earlier run, whose edit was reverted, is answered as before.
+- **A fix judged against is repaired by the session on the owner's ruling.** Both questions offer
+  `fix it on my ruling`. The answer prints what the repair is made from: the finding, the verifier's
+  reason and quote, and the commits whose `git show` gives the text as it was and the edit judged
+  against. The repair's `gbg docfix commit --finding <id>` closes the finding on his ruling, in the
+  open run or after its close; no verifier reads it, and the record says so.
+- **A verifier gives a reason** with `MADE_WORSE` or `HIDES_CODE_DEFECT`, kept on the fix's record and
+  shown with the question.
+- **`gbg run covered <id> --already`.** A finding whose text was right before the pass began, carried
+  from an earlier run and fixed since, had no honest move at the fix gate. Said to be right already, it
+  goes to its verifier, which judges the text with no diff.
+- **`gbg run park` refuses a finding with a fix committed this pass.** Parked, it had no verifier, and
+  the edit was judged by nobody.
+
 ## 2.7.1 — 2026-12-15
 
 PATCH, on the owner's word of 2026-12-15, from GBGHomogeneousTurbulence's stuck review:

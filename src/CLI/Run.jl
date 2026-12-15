@@ -159,7 +159,7 @@ function next(root::AbstractString; io::IO = stdout)
     # cannot be parked again — named here, so that it is not left in silence.
     if order[at] === :fix
         unworked = [f for f in Runs.workable(run)
-                    if isempty(Runs.pass_commits(root, pass_start(run), run, f.id)) &&
+                    if isempty(Runs.pass_commits(root, pass_start(run), run, f.id)) && !Runs.stands(run, f.id) &&
                        !(!isempty(f.draft.locations) && all(l -> l.found === Model.Anchor.OUTDATED, f.draft.locations))]
         ruled = [f for f in unworked if f.id in run.ruled]
         untouched = [f for f in unworked if !(f.id in run.ruled)]
@@ -170,6 +170,8 @@ function next(root::AbstractString; io::IO = stdout)
             println(io, "  several names them all: `--finding <id>,<id>`); or, where a fix already committed fixed it,")
             println(io, "  `gbg run covered <id> --by <the finding that commit names>`; where a commit made outside")
             println(io, "  `gbg docfix commit` fixed it, `gbg run covered <id> --by-commit <sha>`, which the guard reads first;")
+            println(io, "  where the text was right before this pass began, `gbg run covered <id> --already`, and its")
+            println(io, "  verifier judges the text as it stands;")
             println(io, "  or `gbg run park <id> --why \"…\"` where only the owner may make the fix or you believe it is")
             println(io, "  no defect. Then gbg run next.")
             return 2
@@ -187,7 +189,8 @@ function next(root::AbstractString; io::IO = stdout)
     # A fix stage that committed nothing has nothing to verify: verifiers launched over unchanged text
     # answer by variance (a fifth of PF's verdicts moved that way, 2026-09-24) and cost a stage. The run
     # closes instead, and what is open goes to the owner's queue.
-    if order[at] === :fix && to === :verify && isempty(Runs.guarded_commits(root, pass_start(run); run))
+    if order[at] === :fix && to === :verify && isempty(Runs.guarded_commits(root, pass_start(run); run)) &&
+       !any(f -> Runs.stands(run, f.id), Runs.workable(run))
         println(io, "run: pass ", run.passes, " committed no fix, so there is nothing to verify; the run closes with what is open on the owner's queue.")
         to = :close
     end
@@ -1388,10 +1391,10 @@ function queue_leftovers(root::AbstractString, run::Model.Run; open_too::Bool = 
 end
 
 """
-    covered(root, id, by = ""; commit = "", io = stdout) -> Int
+    covered(root, id, by = ""; commit = "", already = false, io = stdout) -> Int
 
-Records that a commit already made fixed the finding `id`: a fix of the finding `by`, or the commit
-`commit`, made outside `gbg docfix commit` and read by the change guard here.
+Records that the finding `id` needs no further edit: a fix of the finding `by` fixed it, or the commit
+`commit` did, or with `already` the text was right before the pass.
 
 # Arguments
 
@@ -1399,6 +1402,7 @@ Records that a commit already made fixed the finding `id`: a fix of the finding 
 - `id` — the finding fixed.
 - `by` — the finding whose commits of this pass fixed it; one of `by` and `commit`.
 - `commit` — a commit of this pass that no `gbg docfix commit` made.
+- `already` — the text was right before the pass began; the verifier judges it with no diff.
 - `io` — where the outcome is reported.
 
 Exit 0 when it is recorded; 1 when the guard calls `commit` code, or the tree breaks a rule the run
@@ -1416,16 +1420,26 @@ owner, 2026-10-16). The guard reads the commit as the close will, with no ruling
 it on any code. Credited, it is the run's own edit: the finding's verifier reads it, and the
 close can undo it with the rest.
 """
-function covered(root::AbstractString, id::AbstractString, by::AbstractString = ""; commit::AbstractString = "", io::IO = stdout)
+function covered(root::AbstractString, id::AbstractString, by::AbstractString = ""; commit::AbstractString = "",
+                 already::Bool = false, io::IO = stdout)
     rid = open_run(root)
     rid === nothing && (println(io, "run: nothing is open here"); return 2)
     run = Runs.load(root, rid)
     Runs.stage_of(root, rid) === :fix ||
         (println(io, "run: record a covered finding at a fix stage; ", rid, " is at ", Runs.stage_of(root, rid)); return 2)
-    (isempty(id) || isempty(by) == isempty(commit)) &&
-        (println(io, "usage: gbg run covered <finding> --by <finding> | gbg run covered <finding> --by-commit <sha>"); return 2)
+    (isempty(id) || count([!isempty(by), !isempty(commit), already]) != 1) &&
+        (println(io, "usage: gbg run covered <finding> --by <finding> | --by-commit <sha> | --already"); return 2)
     work = Set(f.id for f in Runs.workable(run))
     id in work || (println(io, "run: ", id, " is not a finding this pass of ", rid, " works on"); return 2)
+    if already
+        # A finding carried from an earlier run may be right in the tree before the pass begins: no commit
+        # of the pass fixed it, and crediting one would be false (GBGHomogeneousTurbulence, 2026-12-15).
+        isempty(Runs.pass_commits(root, pass_start(run), run, id)) ||
+            (println(io, "run: ", id, " has a fix committed this pass, which its verifier reads; it is not also right already"); return 2)
+        Runs.stands(run, id) || Runs.save(root, with(run; standing = vcat(run.standing, [id * "\t" * string(run.passes)])))
+        println(io, "run: ", id, " is said to be right as the text stands; its verifier judges that text, with no diff")
+        return 0
+    end
     isempty(commit) || return credit(root, rid, run, id, commit; io)
     id == by && (println(io, "run: a finding does not cover itself"); return 2)
     by in work || (println(io, "run: ", by, " is not a finding this pass of ", rid, " works on"); return 2)
@@ -1549,6 +1563,12 @@ function park(root::AbstractString, id::AbstractString; why::AbstractString = ""
     k = findfirst(f -> f.id == id, Runs.workable(run))
     k === nothing && (println(io, "run: ", id, " is not a finding this run can work on — closed, in material, already waiting on the owner, or unknown"); return 2)
     f = Runs.workable(run)[k]
+    # Parked, a finding has no verifier, so an edit already committed for it was judged by nobody (found
+    # 2026-12-15). Its verifier reads the edit instead, and a verdict against it asks the owner.
+    isempty(Runs.pass_commits(root, pass_start(run), run, id)) ||
+        (println(io, "run: ", id, " has a fix committed this pass, so it is not parked: its verifier judges that fix, and a verdict against it asks the owner"); return 2)
+    Runs.stands(run, id) &&
+        (println(io, "run: ", id, " was said to be right already, so it is not parked: its verifier judges the text"); return 2)
     # A finding is put to the owner once: parked again after his ruling, it recorded more files under that
     # same ruling with no new answer (review, 2026-10-06).
     any(q -> q.id == Runs.code_question_id(run, id), run.questions) &&
@@ -1624,12 +1644,12 @@ function cmd_run(args)
     o = parse_options(args; valued = ["readers", "model", "scope", "why", "by", "by-commit"])
     root = ConfigIO.require_root("run")
     root === nothing && return 2
-    isempty(o.positional) && (println(stderr, "usage: gbg run <instrument> [--readers bound|open|both] [--scope full|changed] [--model <name>] [--sequential] | gbg run next|back|collect|close|abandon | gbg run park <finding> --why \"…\" | gbg run covered <finding> --by <finding> | --by-commit <sha>"); return 2)
+    isempty(o.positional) && (println(stderr, "usage: gbg run <instrument> [--readers bound|open|both] [--scope full|changed] [--model <name>] [--sequential] | gbg run next|back|collect|close|abandon | gbg run park <finding> --why \"…\" | gbg run covered <finding> --by <finding> | --by-commit <sha> | --already"); return 2)
     what = o.positional[1]
     # A help flag on any verb prints usage and does nothing: `gbg run abandon --help` abandoned PF's
     # run (2026-09-24), and a help flag on the one irreversible verb must never act.
     if "help" in o.flags || "h" in o.flags
-        println(stderr, "usage: gbg run <instrument> [--readers bound|open|both] [--scope full|changed] [--model <name>] [--sequential] | gbg run next|back|collect|close|abandon | gbg run park <finding> --why \"…\" | gbg run covered <finding> --by <finding> | --by-commit <sha> | gbg run cost <dir>")
+        println(stderr, "usage: gbg run <instrument> [--readers bound|open|both] [--scope full|changed] [--model <name>] [--sequential] | gbg run next|back|collect|close|abandon | gbg run park <finding> --why \"…\" | gbg run covered <finding> --by <finding> | --by-commit <sha> | --already | gbg run cost <dir>")
         return 0
     end
     what == "next" && return next(root)
@@ -1638,7 +1658,7 @@ function cmd_run(args)
     what == "abandon" && return abandon(root)
     what == "back" && return back(root)
     what == "covered" && return covered(root, length(o.positional) >= 2 ? o.positional[2] : "", get(o.values, "by", "");
-                                        commit = get(o.values, "by-commit", ""))
+                                        commit = get(o.values, "by-commit", ""), already = "already" in o.flags)
     what == "park" && return park(root, length(o.positional) >= 2 ? o.positional[2] : ""; why = get(o.values, "why", ""))
     what == "cost" && return cost(root, length(o.positional) >= 2 ? o.positional[2] : "")
     return start(root, Symbol(replace(what, "-" => "_")); readers = Symbol(get(o.values, "readers", "bound")),

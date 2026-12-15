@@ -1104,7 +1104,12 @@ end
                 @test occursin("The verifier said:", said) && occursin(first(sha, 8), said) && occursin("git show", said)
                 @test occursin("say both", said) && occursin("--finding " * fid, said)
                 @test !RUNS.closed(RUNS.load(root, id), fid)                 # not before the repair is made
-                closed_first && (gg("add", "--all", "."); gg("commit", "-q", "-m", "answered"))
+                if closed_first
+                    gg("add", "--all", "."); gg("commit", "-q", "-m", "answered")
+                else
+                    # a second ruling is refused, and so is the repair's command while another run is open
+                    @test G.Answer.answer(root, q.id, "fix it on my ruling"; io = devnull) == 2
+                end
                 idx = joinpath(root, "docs", "src", "index.md")
                 write(idx, replace(read(idx, String), "The grid is a lattice." => "The grid is a spectral lattice."))
                 out = IOBuffer()
@@ -1119,6 +1124,72 @@ end
                     @test occursin("The grid is a spectral lattice.", read(idx, String))
                 end
             end
+        end
+    end
+
+    # A finding with a fix committed is not parked: parked it has no verifier, and the edit was judged by
+    # nobody (2026-12-15).
+    @testset "a finding with a fix committed this pass is not parked" begin
+        package() do root, gg
+            id, fid = with_one_finding(root)
+            G.Run.next(root; io = devnull)
+            fixed_as(root, fid, "The grid is a lattice.")
+            out = IOBuffer()
+            @test G.Run.park(root, fid; why = "the formula changes", io = out) == 2
+            @test occursin("its verifier judges that fix", String(take!(out)))
+            @test isempty(RUNS.load(root, id).questions)
+        end
+    end
+
+    # A finding right in the tree before the pass began has no commit of the pass to name: said to be right
+    # already, it passes the fix gate, and its verifier judges the text with no diff (2026-12-15).
+    @testset "a finding right already goes to its verifier with no edit" begin
+        package() do root, gg
+            id, fid = with_one_finding(root)
+            G.Run.next(root; io = devnull)
+            @test G.Run.next(root; io = devnull) == 2                    # neither committed nor parked
+            @test G.Run.covered(root, fid; io = devnull) == 2            # no way named
+            cd(root) do
+                @test G.Run.cmd_run(["covered", fid, "--already"]) == 0
+            end
+            @test RUNS.stands(RUNS.load(root, id), fid)
+            @test G.Run.park(root, fid; why = "the formula changes", io = devnull) == 2
+            @test G.Run.next(root; io = devnull) == 0
+            @test RUNS.stage_of(root, id) === :verify                    # verified, though nothing was committed
+            verifier_said(root, id, "verify", fid, "FIXED"; quote_ = "The grid is spectral.")
+            @test G.Run.collect(root; io = devnull) == 0
+            run = RUNS.load(root, id)
+            @test RUNS.closed(run, fid) && isempty(run.fixes[end].commit)
+        end
+        # and one with a fix committed is not also right already
+        package() do root, gg
+            id, fid = with_one_finding(root)
+            G.Run.next(root; io = devnull)
+            fixed_as(root, fid, "The grid is a lattice.")
+            @test G.Run.covered(root, fid; already = true, io = devnull) == 2
+        end
+    end
+
+    # Found in review, 2026-12-15: while another run is open the repair's commit is refused, so the ruling
+    # waits for its close; and a fix the next run makes for a finding it carried closes nothing in the old
+    # record, since that run's own verifier judges it.
+    @testset "a ruling for a repair waits while another run is open" begin
+        package() do root, gg
+            id, fid = with_one_finding(root)
+            G.Run.next(root; io = devnull)
+            fixed_as(root, fid, "The grid is a lattice.")
+            G.Run.next(root; io = devnull)
+            verifier_said(root, id, "verify", fid, "MADE_WORSE"; quote_ = "The grid is a lattice.")
+            G.Run.collect(root; io = devnull)
+            qid = only(RUNS.load(root, id).questions).id
+            to_close(root, id); G.Run.close_run(root; io = devnull)
+            gg("add", "--all", "."); gg("commit", "-q", "-m", "the run, closed")
+            G.Run.start(root, :documentation_review; io = devnull)
+            out = IOBuffer()
+            @test G.Answer.answer(root, qid, "fix it on my ruling"; io = out) == 2
+            @test occursin("once it has closed", String(take!(out)))
+            @test RUNS.answer_of(RUNS.load(root, id), fid) === nothing
+            @test !RUNS.repaired!(root, fid, RUNS.head_commit(root); open_id = G.Run.open_run(root))
         end
     end
 
