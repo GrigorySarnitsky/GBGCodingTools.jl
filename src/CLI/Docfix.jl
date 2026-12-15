@@ -143,7 +143,7 @@ and commits nothing otherwise.
 - `io` — where the report goes.
 - `generated` — the current output of each generated path's generator.
 - `finding` — the findings this commit fixes, ids comma-separated, written as trailers so the run's
-  verifiers can find the diff and revert it; empty outside a fix pass.
+  verifiers can find the diff; empty outside a fix pass.
 
 Exit 0 when it committed; 1 when a file was code, or was working notes while a run is open, and nothing
 was committed; 2 when there was nothing to commit, or a run is open and no finding was named; 3 when git
@@ -151,7 +151,7 @@ failed. An unreadable config throws, which the CLI reports as exit 2. Returns th
 
 While a run is open the finding is required. Everything the pass machinery does afterwards is keyed on
 that trailer: the verifier reading the diff is handed the diff of the commits that name its finding, and
-a fix a verifier calls worse is reverted by reverting them. A fix committed without it is invisible to
+a fix that describes wrong code is reverted by reverting them. A fix committed without it is invisible to
 both — it is never verified, its finding stays open into the next pass, and nothing says why. That is
 not a fault a message can warn about after the fact, because by then the commit exists and the trailer
 cannot be added without rewriting history the run has already read.

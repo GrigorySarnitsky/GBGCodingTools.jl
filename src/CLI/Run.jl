@@ -24,8 +24,8 @@ those findings, the text as it now stands and the diff of the pass, and answers 
 a quote (one verifier with the diff, and one pass, ruled 2026-09-26 on the measurements of
 [GBGPeriodicFields](https://grigorysarnitsky.github.io/GBGPeriodicFields.jl/)). The grade is a
 program's: a verdict without a quote the current text holds is
-`NOT_FIXED`, with the demotion recorded; `MADE_WORSE` and `HIDES_CODE_DEFECT` revert the commit, the
-second with a question to the owner.
+`NOT_FIXED`, with the demotion recorded; `HIDES_CODE_DEFECT` reverts the commit, `MADE_WORSE` leaves
+it, and each asks the owner.
 
 Exit 0 clean, 1 when something was found, 2 when a stage could not be evaluated.
 """
@@ -836,9 +836,15 @@ Applies a verify stage's verdicts.
 Returns the run with its fixes, and on one verdict its questions, updated.
 
 A verdict a program cannot ground is `NOT_FIXED`, and the record says why: a quote not in the text, a
-verdict outside the list, or no verifier answering (durable since 2026-09-26; found by PF). `MADE_WORSE`
-reverts the finding's commits of this pass; `HIDES_CODE_DEFECT` reverts them and puts a question to the
-owner, replacing an answered one of the same finding, so the finding waits again rather than carrying two.
+verdict outside the list, or no verifier answering (durable since 2026-09-26; found by PF).
+`HIDES_CODE_DEFECT` reverts the finding's commits of this pass and puts a question to the owner,
+replacing an answered one of the same finding, so the finding waits again rather than carrying two.
+
+`MADE_WORSE` reverts nothing: the edit stays, a question is put to the owner, and the finding waits on
+his answer. Until 2026-12-15 it reverted the finding's commits, and one such verdict on a commit naming
+101 findings of [GBGHomogeneousTurbulence](https://grigorysarnitsky.github.io/GBGHomogeneousTurbulence.jl/)
+undid the hundred fixes its verifiers had accepted. A revert also leaves text no verifier read, so what
+becomes of the edit is the owner's to say.
 """
 function grade(root::AbstractString, run::Model.Run, verdicts; cfg::Model.Config = ConfigIO.read_config(root), io::IO = stdout,
                shown::AbstractDict = Dict{String,String}())
@@ -893,25 +899,36 @@ function grade(root::AbstractString, run::Model.Run, verdicts; cfg::Model.Config
             k === nothing ? push!(questions, q) : (questions[k] = q)
             println(io, "run: ", f.id, isempty(failed) ? " — the fix is reverted and a question stands for the owner" :
                         " — the fix could NOT be reverted (a later fix conflicts), so the edit stays; a question stands for the owner and the run cannot end as evaluated")
-        elseif verdict === Model.Verdict.MADE_WORSE && !isempty(commits)
-            failed = [c for c in commits if !Runs.revert!(root, c)]
-            append!(unreverted, failed); union!(undone, setdiff(commits, failed))
-            for c in setdiff(commits, failed); cause[c] = f.id; end
-            println(io, "run: ", f.id, isempty(failed) ? " — the fix made things worse and is reverted" :
-                        " — the fix made things worse and could NOT be reverted (a later fix conflicts); the edit stays and the run cannot end as evaluated")
         end
     end
     # A finding whose fix was in a commit reverted for another finding is no longer fixed, whatever its own
     # verdict said: the text it was judged on has gone back. Its verifier's verdict stays on the record,
     # and this is written after it.
     for f in todo
-        graded[f.id] in (Model.Verdict.FIXED, Model.Verdict.LINE_ONLY) || continue
+        graded[f.id] in (Model.Verdict.FIXED, Model.Verdict.LINE_ONLY, Model.Verdict.MADE_WORSE) || continue
         lost = intersect(own[f.id], undone)
         isempty(lost) && continue
         note = Runs.REVERTED_FOR * join(unique([cause[c] for c in lost]), ", ") * "; read as NOT_FIXED"
         println(io, "run: ", f.id, " — ", note)
         push!(fixes, Model.DocFix(finding = f.id, pass = run.passes, commit = first(own[f.id]),
                                   blind = Model.Verdict.NOT_FIXED, note = note))
+    end
+    # A `MADE_WORSE` reverts nothing (2026-12-15) and is put to the owner, after the reverts above, so that
+    # the question names only what stands: an edit a revert for another finding took is gone, its finding
+    # is open by the record just written, and a question about it would claim an edit that is not there.
+    for f in todo
+        graded[f.id] === Model.Verdict.MADE_WORSE || continue
+        standing = [c for c in own[f.id] if !(c in undone)]
+        (isempty(standing) || length(standing) < length(own[f.id])) && continue
+        q = put_question(worse_question(root, f, run, standing, fixes[findlast(x -> x.finding == f.id && x.blind === Model.Verdict.MADE_WORSE, fixes)].span), cfg; io)
+        k = findfirst(x -> x.id == q.id, questions)
+        if k !== nothing && questions[k].answer !== nothing
+            old = questions[k]                              # as a code question does: his earlier ruling is what the fix was made on
+            q = with_context(q, q.context * " Your earlier answer was \"" * old.answer * "\"" *
+                                (isempty(old.direction) ? "" : ", with the direction \"" * old.direction * "\"") * ".")
+        end
+        k === nothing ? push!(questions, q) : (questions[k] = q)
+        println(io, "run: ", f.id, " — the fix was judged worse; it stays in the tree, and a question stands for the owner")
     end
     return with(run; fixes = fixes, questions = questions, unreverted = unreverted)
 end
@@ -996,6 +1013,32 @@ function code_question(f::Model.Finding, run::Model.Run)
                    exhibit = f.draft.claim * "\n" * join(["$(l.file): $(l.text)" for l in f.draft.locations], "\n"))
 end
 
+# The question a `MADE_WORSE` verdict puts: the fix is in the tree, a verifier called it worse than the text
+# it replaced, and the owner says what becomes of it. The commits are in the exhibit, with how many other
+# findings each also fixed, since undoing one undoes those too.
+function worse_question(root::AbstractString, f::Model.Finding, run::Model.Run, commits::AbstractVector, said::AbstractString)
+    held = String[]
+    for c in commits
+        others = length(setdiff(Runs.fixed_by(root, run, c), [f.id]))
+        push!(held, "  " * first(c, 8) * (others == 0 ? "" : ", which also holds the fix of $others other finding" * (others == 1 ? "" : "s")))
+    end
+    shared = sum(length(setdiff(Runs.fixed_by(root, run, c), [f.id])) for c in commits; init = 0)
+    Model.Question(id = Runs.code_question_id(run, f.id),
+                   decision = WORSE_DECISION,
+                   context = "The verifier that read the fix said it broke something the old text had right. Nothing was undone: the edit stands until you answer." *
+                             (shared == 0 ? "" : " Undoing its commit would also undo " * (shared == 1 ? "the fix of one other finding" : "the fixes of $shared other findings") * "."),
+                   # no third answer sending it back to the fixer: the review has one pass, and no verifier
+                   # would read the repair
+                   options = [Model.Option(Runs.OWNER_ANSWER, "the repair or the undoing is yours: the finding goes on your list, and the run leaves it", true),
+                              Model.Option(Runs.STANDS_ANSWER, "the verifier was wrong: nothing changes, and the finding is closed", false)],
+                   exhibit = f.draft.claim * "\n" * join(["$(l.file): $(l.text)" for l in f.draft.locations], "\n") *
+                             (isempty(strip(said)) ? "" : "\nThe verifier pointed at: " * one_line(said)) *
+                             "\nThe edit is in:\n" * join(held, "\n"))
+end
+
+"What a `MADE_WORSE` verdict asks the owner; the close knows such a question by it."
+const WORSE_DECISION = "What becomes of a fix that was judged worse than the text it replaced and is still in place?"
+
 """
     close_run(root; io = stdout) -> Int
 
@@ -1059,6 +1102,9 @@ function close_run(root::AbstractString; io::IO = stdout)
         run = with(run; fixes = vcat(run.fixes, [Model.DocFix(finding = fid, pass = run.passes, commit = sha,
                                                                blind = Model.Verdict.NOT_FIXED)]))
     end
+    # nor is the owner asked what becomes of an edit the close itself has just undone
+    gone = Set(Runs.code_question_id(run, fid) for sha in undone for fid in Runs.fixed_by(root, run, sha))
+    run = with(run; questions = [q for q in run.questions if !(q.id in gone && q.answer === nothing && q.decision == WORSE_DECISION)])
     unguarded = Runs.unguarded_code(root, run.first_commit; run)
     stop = isempty(unguarded) ? run.stop : Model.Stop.CANNOT_EVALUATE
     # A silent reader leaves part of the package unjudged, so the run cannot end as evaluated. A silent
@@ -1326,7 +1372,10 @@ function queue_leftovers(root::AbstractString, run::Model.Run; open_too::Bool = 
             where_ = " — `" * l.file * "`" * (isempty(l.node) ? "" : " (" * l.node * ")") *
                      (isempty(l.text) ? "" : " \"" * l.text * "\"")
         end
+        k = findlast(x -> x.finding == f.id, run.fixes)
+        worse = k !== nothing && run.fixes[k].blind === Model.Verdict.MADE_WORSE && !isempty(run.fixes[k].commit)
         push!(lines, "- [ ] " * f.id * " " * one_line(f.draft.claim) * one_line(where_) *
+                     (worse ? " — a fix of it was judged worse and is still in the tree" : "") *
                      (Runs.parked(run, f.id) ? " — waits on the owner's answer: `gbg answer " * Runs.code_question_id(run, f.id) * " \"<option>\"`" : ""))
     end
     # a question an earlier run put, still unanswered: its finding is carried nowhere, so it stays here
@@ -1382,8 +1431,8 @@ next` would otherwise refuse the finding for ever (found reviewing rc.74, 2026-1
 The option `commit` is for a fix a session committed with git alone: before rc.74 its finding was judged
 on the text as it stood, and the refusal rc.74 added left no way through but undoing correct work (the
 owner, 2026-10-16). The guard reads the commit as the close will, with no ruling's licence, and refuses
-it on any code. Credited, it is the run's own edit: the finding's verifier reads it, a verdict against
-it reverts it, and the close can undo it with the rest.
+it on any code. Credited, it is the run's own edit: the finding's verifier reads it, a `HIDES_CODE_DEFECT`
+reverts it, and the close can undo it with the rest.
 """
 function covered(root::AbstractString, id::AbstractString, by::AbstractString = ""; commit::AbstractString = "", io::IO = stdout)
     rid = open_run(root)
@@ -1444,7 +1493,7 @@ function credit(root::AbstractString, rid::AbstractString, run::Model.Run, id::A
         return 1
     end
     Runs.save(root, with(run; credited = vcat(run.credited, [entry])))
-    println(io, "run: ", id, " is credited with ", first(full, 8), "; it is the run's edit now: its verifier reads that diff, and a verdict against it reverts it")
+    println(io, "run: ", id, " is credited with ", first(full, 8), "; it is the run's edit now: its verifier reads that diff, and the close can undo it with the rest")
     return 0
 end
 

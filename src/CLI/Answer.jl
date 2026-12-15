@@ -43,6 +43,9 @@ function ask(root::AbstractString; io::IO = stdout)
         open_ones += 1
         println(io, "\n", q.id, "  ", q.decision, "   (from run ", run_id, ")")
         isempty(q.context) || println(io, "  ", q.context)
+        # what the question is about, which the sentence may not hold: until 2026-12-15 it was kept in
+        # the record and shown nowhere
+        isempty(q.exhibit) || for l in split(q.exhibit, '\n'); println(io, "      ", l); end
         for o in q.options
             println(io, "    - ", o.label, o.recommended ? "  (recommended)" : "", "  — ", o.consequence)
         end
@@ -180,6 +183,8 @@ function answer(root::AbstractString, id::AbstractString, option::AbstractString
             isempty(others) || println(io, "answer: the edit made again also fixed ", join(others, ", "),
                                        "; each stays as recorded, and the next review judges it on the text as it now stands.")
         end
+    elseif of_run && option == R.STANDS_ANSWER
+        println(io, "answer: the edit stands as it is, and the finding is closed.")
     elseif of_run && option == R.RULED_ANSWER
         println(io, "answer: the finding is the fixer's again, to be made as you say; commit it with `gbg docfix commit --finding ", fid, "`, and a verifier closes it.")
     elseif of_run && option in (R.CODE_ANSWER, R.OWNER_ANSWER)

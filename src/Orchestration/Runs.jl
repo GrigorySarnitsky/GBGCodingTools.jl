@@ -368,7 +368,7 @@ no verdict yet is open.
 """
 function closed(run::Model.Run, id::AbstractString)
     # The owner's answer closes it — the reader was wrong, or the documentation stands as fixed.
-    answer_of(run, id) in (NOT_A_DEFECT_ANSWER, DOCS_ANSWER) && return true
+    answer_of(run, id) in (NOT_A_DEFECT_ANSWER, DOCS_ANSWER, STANDS_ANSWER) && return true
     # Otherwise the latest verdict does. An earlier `FIXED` is not the finding's state once a later pass,
     # or a close that reverted the fix to get the build back, has said otherwise (found in review,
     # 2026-09-23: a fix undone at close left its finding "closed", carried nowhere and lost).
@@ -393,6 +393,12 @@ which the finding is open and workable again and a verifier closes it [ruled 202
 """
 const OWNER_ANSWER = "I make the change"
 const RULED_ANSWER = "fix it on my ruling"
+"""
+The owner's answer that an edit a verifier called worse is right as it is: the edit stays and its
+finding is closed. It is not "not a defect", which says the reader was wrong and is recorded so that
+the finding is not raised again; here the finding was real, and the verifier is the one overruled.
+"""
+const STANDS_ANSWER = "the edit stands"
 
 "Whether the owner took the finding as his own to change: `fix the code` or `I make the change`."
 owner_took(run::Model.Run, id::AbstractString) = answer_of(run, id) in (CODE_ANSWER, OWNER_ANSWER)
@@ -448,9 +454,9 @@ in_material(run::Model.Run) = [f for f in run.findings if f.draft.in_material]
 Whether the finding `id` waits on the owner: a question about it stands, unanswered. The arguments are
 `run` and the finding's id. Returns the answer.
 
-Two things put one. A verifier's `HIDES_CODE_DEFECT`, where the fix is reverted and the owner is asked
-which half is right; and the fixer's `gbg run park`, for a finding whose fix only the owner may make —
-a change to the config, to code or to a formula. Before the second existed such a finding stayed open,
+Three things put one: a verifier's `HIDES_CODE_DEFECT` or `MADE_WORSE`, and the fixer's `gbg run park`,
+for a finding whose fix only the owner may make — a change to the config, to code or to a formula.
+Before the last existed such a finding stayed open,
 a verifier was launched on it to find nothing changed, and it reached the owner only at close (found
 reviewing [GBGPeriodicFields](https://grigorysarnitsky.github.io/GBGPeriodicFields.jl/)' first run, 2026-09-24).
 
@@ -1048,8 +1054,8 @@ const GUARD_TRAILER = "GBG-Docfix: guarded"
     FINDING_TRAILER
 
 The trailer `gbg docfix commit --finding <id>` writes: which finding a guarded commit fixed. The pass
-machinery finds a finding's commits by it — to hand the diff verifier the diff, and to revert a fix a
-verifier called worse.
+machinery finds a finding's commits by it — to hand the diff verifier the diff, and to revert a fix that
+describes wrong code.
 """
 const FINDING_TRAILER = "GBG-Docfix-Finding: "
 
@@ -1267,7 +1273,7 @@ function guarded_commits(root::AbstractString, since::AbstractString; run::Union
 end
 
 """
-    revert!(root, sha; why = "a verifier called the fix worse") -> Bool
+    revert!(root, sha; why = "the run undid it") -> Bool
 
 Reverts one guarded commit, marking the revert with the commit it undoes; a close classifies the revert
 like any other commit of the run and does not check it against that commit.
@@ -1281,7 +1287,7 @@ like any other commit of the run and does not check it against that commit.
 Returns whether it reverted: refused while anything is staged, and a revert that does not apply is aborted and leaves the
 tree as it was.
 """
-function revert!(root::AbstractString, sha::AbstractString; why::AbstractString = "a verifier called the fix worse")
+function revert!(root::AbstractString, sha::AbstractString; why::AbstractString = "the run undid it")
     # Never over staged work: a revert commits the index, and an abort resets it, so work staged by
     # someone else was either committed inside the revert or destroyed (found in review, 2026-09-23).
     staged = git_out(root, "diff", "--cached", "--name-only")

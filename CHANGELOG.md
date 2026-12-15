@@ -4,6 +4,19 @@ Every tag has one entry: version, date, and MAJOR | MINOR | PATCH. Entries up to
 carry "instruments affected" and "rates comparable", which the 2.0.0 line drops: the instruments are
 being rebuilt, and nothing measures a recall rate any more.
 
+## 2.7.1 — 2026-12-15
+
+PATCH, on the owner's word of 2026-12-15, from GBGHomogeneousTurbulence's stuck review:
+
+- **A `MADE_WORSE` verdict reverts nothing, and asks the owner.** It reverted every commit naming the
+  finding, so one such verdict on a commit naming 101 findings undid the hundred fixes verifiers had
+  accepted beside it. Now the edit stays, the finding waits on the owner's answer, and its line on the
+  work queue says a fix of it was judged worse and is still in the tree. The question says how many
+  other findings' fixes undoing the commit would undo. Its answers are `I make the change` and the new
+  `the edit stands`, which overrules the verifier and closes the finding without recording it as no
+  defect. `HIDES_CODE_DEFECT` reverts as before, and an edit such a revert takes is not asked about.
+- **`gbg ask` prints a question's exhibit.** It was kept in the run's record and shown nowhere.
+
 ## 2.7.0 — 2026-11-06
 
 MINOR, on the owner's word of 2026-11-06, from GBGHomogeneousTurbulence's request:

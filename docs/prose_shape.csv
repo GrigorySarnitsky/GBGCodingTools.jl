@@ -360,7 +360,7 @@ unit,words,longest_paragraph,admonitions
 "Runs.jl :: parked(run, id) -> Bool",145,81,0
 "Runs.jl :: question_of(root, id) -> Union{Tuple{String,Model.Run,Model.",77,38,0
 "Runs.jl :: reanchor(root, loc; since = '') -> Model.Location",150,59,0
-"Runs.jl :: revert!(root, sha; why = 'a verifier called the fix worse') ",86,35,0
+"Runs.jl :: revert!(root, sha; why = 'the run undid it') ",86,35,0
 "Runs.jl :: reverted_by(root, since, fixes) -> Vector{String}",46,17,0
 "Runs.jl :: reverts_of(root, since, id) -> Vector{String}",51,17,0
 "Runs.jl :: rulebook_digest(cfg, instrument) -> String",128,70,0

@@ -278,11 +278,11 @@ run the owner asked for, and then fixes and verifies without asking again [R1, R
    same ~146k tokens of fixed context each, nine times the cost of finding; the blind stage was wrong on 47% of its
    not-fixed verdicts, since a fix by linking a term is invisible with links stripped and a quote of two spans joined
    by "…" is in no file; the diff stage made the one real catch. Ruled: one verifier that sees both, per place.]
-6. **Grade.** A program applies the verdicts. Every verdict except `NOT_FIXED` needs a quote the program finds in the
-   current text, each "…"-separated span on its own, or it becomes `NOT_FIXED`, the demotion written on the `DocFix`;
-   so is a finding no verifier answered for. `MADE_WORSE` reverts the pass's commits for the finding;
-   `HIDES_CODE_DEFECT` reverts them and asks the owner — unless he already answered "fix the documentation instead",
-   when the edit stands and is listed. A `NOT_A_DEFECT` closes the finding for this run, listed but never stored.
+6. **Grade.** A program applies the verdicts. Every verdict except `NOT_FIXED` needs a quote found in the current
+   text, each "…"-separated span on its own, or it becomes `NOT_FIXED`, the demotion written on the `DocFix`; so is
+   a finding no verifier answered for. `HIDES_CODE_DEFECT` reverts the pass's commits for the finding and asks the
+   owner, unless he answered "fix the documentation instead", when the edit stands. `MADE_WORSE` leaves the edit
+   and asks him about it. `NOT_A_DEFECT` closes the finding for this run, listed but never stored.
 7. **Passes.** One by default [ruled 2026-09-26: a second pass over unchanged text moved 22% of the verdicts by variance,
    at a third of the first pass's cost; four was the cap before]. A fix stage that committed nothing closes the run, and what
    is still open goes to the owner's queue.

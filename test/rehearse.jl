@@ -938,20 +938,94 @@ end
         end
     end
 
-    # The diff verifier's MADE_WORSE reverts the fix with a guarded revert: the old text is back, close
-    # sees no code around the guard, and the finding stays open for the next pass.
-    @testset "MADE_WORSE reverts the fix" begin
+    # MADE_WORSE reverts nothing (2026-12-15): the edit stays, the owner is asked what becomes of it, the
+    # finding waits on his answer, and the queue says the edit is still in the tree.
+    @testset "MADE_WORSE leaves the fix and asks the owner" begin
         package() do root, gg
             id, fid = with_one_finding(root)
             G.Run.next(root; io = devnull)
             fixed_as(root, fid, "The grid is a lattice.")
             G.Run.next(root; io = devnull)
             verifier_said(root, id, "verify", fid, "MADE_WORSE"; quote_ = "The grid is a lattice.")
-            @test G.Run.collect(root; io = devnull) == 1
+            out = IOBuffer()
+            @test G.Run.collect(root; io = out) == 1
+            said = String(take!(out))
+            @test occursin("stays in the tree", said) && !occursin("does not read as it should", said)   # the asking rules pass it
+            @test occursin("The grid is a lattice.", read(joinpath(root, "docs", "src", "index.md"), String))
+            run = RUNS.load(root, id)
+            @test only(run.fixes).blind === MRun.Verdict.MADE_WORSE
+            @test isempty(run.unreverted) && isempty(RUNS.reverted(root, run.first_commit))
+            q = only(run.questions)
+            @test occursin("judged worse", q.decision) && occursin("The verifier pointed at: The grid is a lattice.", q.exhibit)
+            @test [o.label for o in q.options] == [RUNS.OWNER_ANSWER, RUNS.STANDS_ANSWER]   # no ruling: no verifier would read the repair
+            shown = IOBuffer(); G.Answer.ask(root; io = shown)
+            @test occursin("The edit is in:", String(take!(shown)))                          # the exhibit reaches the owner
+            @test RUNS.parked(run, fid) && isempty(RUNS.workable(run))
+            @test G.Run.next(root; io = devnull) == 0                    # nothing workable: straight to close
+            @test G.Run.close_run(root; io = devnull) == 1
+            queue = read(joinpath(root, ".claude", "WORK_QUEUE.md"), String)
+            @test occursin(fid, queue) && occursin("judged worse and is still in the tree", queue) && occursin("gbg answer", queue)
+            # "the edit stands" overrules the verifier: the finding is closed and nothing is settled
+            @test G.Answer.answer(root, q.id, RUNS.STANDS_ANSWER; io = devnull) == 0
+            @test RUNS.closed(RUNS.load(root, id), fid)
+            @test occursin("The grid is a lattice.", read(joinpath(root, "docs", "src", "index.md"), String))
+        end
+    end
+
+    # What GBGHomogeneousTurbulence met: one commit naming two findings, one judged worse. The fix the
+    # other verifier accepted stays, its finding is closed, and the question says what else the commit holds.
+    @testset "MADE_WORSE on a shared commit keeps the accepted fix" begin
+        package() do root, gg
+            G.Run.start(root, :documentation_review; io = devnull)
+            id = G.Run.open_run(root)
+            reader_found(root, id, HOME_READER, "the grid is named but not said to be a lattice")
+            reader_found(root, id, "full", "the grid's kind is not said")
+            all_clean(root, id; except = [HOME_READER, "full"])
+            G.Run.collect(root; io = devnull)
+            found = RUNS.load(root, id).findings
+            home_id = only(f.id for f in found if f.source === Symbol(HOME_READER))
+            full_id = only(f.id for f in found if f.source === :full)
+            G.Run.next(root; io = devnull)
+            write(joinpath(root, "docs", "src", "index.md"), replace(HOME_PAGE, "The grid is spectral." => "The grid is a lattice."))
+            @test G.Docfix.commit(root, "one fix"; io = devnull, finding = home_id * "," * full_id) == 0
+            G.Run.next(root; io = devnull)
+            verifier_said(root, id, "verify", home_id, "MADE_WORSE"; quote_ = "The grid is a lattice.")
+            verifier_said(root, id, "verify", full_id, "FIXED"; quote_ = "The grid is a lattice.")
+            G.Run.collect(root; io = devnull)
+            run = RUNS.load(root, id)
+            @test occursin("The grid is a lattice.", read(joinpath(root, "docs", "src", "index.md"), String))
+            @test RUNS.closed(run, full_id) && !RUNS.closed(run, home_id) && RUNS.parked(run, home_id)
+            @test occursin("also holds the fix of 1 other finding", only(run.questions).exhibit)
+            @test occursin("would also undo the fix of one other finding", only(run.questions).context)
+        end
+    end
+
+    # The other verdict still reverts. Where it takes a commit that a MADE_WORSE finding shares, that
+    # finding's edit is gone: it is open by a record saying so, and no question claims the edit stands.
+    @testset "MADE_WORSE on a commit another verdict reverted is not asked about" begin
+        package() do root, gg
+            G.Run.start(root, :documentation_review; io = devnull)
+            id = G.Run.open_run(root)
+            reader_found(root, id, HOME_READER, "the grid is named but not said to be a lattice")
+            reader_found(root, id, "full", "the grid's kind is not said")
+            all_clean(root, id; except = [HOME_READER, "full"])
+            G.Run.collect(root; io = devnull)
+            found = RUNS.load(root, id).findings
+            home_id = only(f.id for f in found if f.source === Symbol(HOME_READER))
+            full_id = only(f.id for f in found if f.source === :full)
+            G.Run.next(root; io = devnull)
+            write(joinpath(root, "docs", "src", "index.md"), replace(HOME_PAGE, "The grid is spectral." => "The grid is a lattice."))
+            @test G.Docfix.commit(root, "one fix"; io = devnull, finding = home_id * "," * full_id) == 0
+            G.Run.next(root; io = devnull)
+            verifier_said(root, id, "verify", home_id, "MADE_WORSE"; quote_ = "The grid is a lattice.")
+            verifier_said(root, id, "verify", full_id, "HIDES_CODE_DEFECT"; quote_ = "The grid is a lattice.")
+            G.Run.collect(root; io = devnull)
+            run = RUNS.load(root, id)
             @test occursin("spectral", read(joinpath(root, "docs", "src", "index.md"), String))
-            @test only(RUNS.load(root, id).fixes).blind === MRun.Verdict.MADE_WORSE
-            @test isempty(RUNS.unguarded_code(root, RUNS.load(root, id).first_commit))
-            @test length(RUNS.open_findings(RUNS.load(root, id))) == 1
+            @test [q.id for q in run.questions] == [RUNS.code_question_id(run, full_id)]
+            last_home = run.fixes[findlast(x -> x.finding == home_id, run.fixes)]
+            @test last_home.blind === MRun.Verdict.NOT_FIXED && occursin(full_id, last_home.note)
+            @test !RUNS.parked(run, home_id) && !RUNS.closed(run, home_id)
         end
     end
 
@@ -1803,7 +1877,7 @@ end
         write(idx, replace(read(idx, String), "The grid is a lattice." => "The grid is a periodic lattice."))
         gg("add", "docs/src/index.md"); gg("commit", "-q", "-m", "later\n\n" * RUNS.GUARD_TRAILER * "\n" * RUNS.FINDING_TRAILER * "OTHER")
         G.Run.next(root; io = devnull)                                  # → verify
-        verifier_said(root, id, "verify", fid, "MADE_WORSE"; quote_ = "The grid is a periodic lattice.")
+        verifier_said(root, id, "verify", fid, "HIDES_CODE_DEFECT"; quote_ = "The grid is a periodic lattice.")
         out = IOBuffer(); G.Run.collect(root; io = out)
         @test occursin("could NOT be reverted", String(take!(out)))
         @test !isempty(RUNS.load(root, id).unreverted)
@@ -2690,7 +2764,7 @@ end
         diff = read(whole(args, r)["diff_file"], String)
         @test occursin("lattice", diff) && !occursin("No commit names these findings", diff)
         # the covering fix reverted, the covered one is reopened with it
-        verifier_said(root, id, "verify", home_id, "MADE_WORSE"; quote_ = "The grid is a lattice.")
+        verifier_said(root, id, "verify", home_id, "HIDES_CODE_DEFECT"; quote_ = "The grid is a lattice.")
         verifier_said(root, id, "verify", full_id, "FIXED"; quote_ = "The grid is a lattice.")
         G.Run.collect(root; io = devnull)
         fx = Dict(x.finding => x for x in RUNS.load(root, id).fixes)
@@ -2738,7 +2812,7 @@ end
         G.Run.next(root; io = devnull)
         first_id, last_id = ids[1], ids[2]                                      # the run's order is the grading order
         verifier_said(root, id, "verify", first_id, "FIXED"; quote_ = "The grid is a lattice.")
-        verifier_said(root, id, "verify", last_id, "MADE_WORSE"; quote_ = "The grid is a lattice.")
+        verifier_said(root, id, "verify", last_id, "HIDES_CODE_DEFECT"; quote_ = "The grid is a lattice.")
         G.Run.collect(root; io = devnull)
         run = RUNS.load(root, id)
         fx = Dict(x.finding => x for x in run.fixes)
@@ -2772,7 +2846,7 @@ end
         @test RUNS.findings_of(root, head) == [home_id, full_id]
         @test RUNS.fix_commits(root, G.Run.pass_start(run), home_id) == RUNS.fix_commits(root, G.Run.pass_start(run), full_id) == [head]
         @test G.Run.next(root; io = devnull) == 0                      # both committed: → verify
-        verifier_said(root, id, "verify", home_id, "MADE_WORSE"; quote_ = "The grid is a lattice.")
+        verifier_said(root, id, "verify", home_id, "HIDES_CODE_DEFECT"; quote_ = "The grid is a lattice.")
         verifier_said(root, id, "verify", full_id, "FIXED"; quote_ = "The grid is a lattice.")
         out = IOBuffer()
         G.Run.collect(root; io = out)
@@ -2780,7 +2854,7 @@ end
         @test occursin("spectral", read(joinpath(root, "docs", "src", "index.md"), String))   # reverted once
         @test isempty(run.unreverted)
         fx = Dict(x.finding => x for x in run.fixes)
-        @test fx[home_id].blind === MRun.Verdict.MADE_WORSE
+        @test fx[home_id].blind === MRun.Verdict.HIDES_CODE_DEFECT
         @test fx[full_id].blind === MRun.Verdict.NOT_FIXED && occursin(home_id, fx[full_id].note)
         @test !RUNS.closed(run, full_id)
     end
@@ -2920,11 +2994,11 @@ end
         r = args["roles"][findfirst(r -> fid in strip.(split(String(r["finding"]), ",")), args["roles"])]
         diff = read(whole(args, r)["diff_file"], String)
         @test occursin("lattice", diff) && !occursin("No commit names these findings", diff)
-        # a verdict against it reverts the credited commit like any fix of the run
-        verifier_said(root, id, "verify", fid, "MADE_WORSE"; quote_ = "The grid is a lattice.")
+        # a verdict that reverts takes the credited commit like any fix of the run
+        verifier_said(root, id, "verify", fid, "HIDES_CODE_DEFECT"; quote_ = "The grid is a lattice.")
         G.Run.collect(root; io = devnull)
         @test occursin("spectral", read(page, String))
-        @test only(RUNS.load(root, id).fixes).blind === MRun.Verdict.MADE_WORSE
+        @test only(RUNS.load(root, id).fixes).blind === MRun.Verdict.HIDES_CODE_DEFECT
     end
     # a commit the guard calls code is refused, and nothing is recorded
     package() do root, gg
@@ -2957,7 +3031,7 @@ end
         run = RUNS.load(root, id)
         @test RUNS.pass_commits(root, G.Run.pass_start(run), run, fid) == [plain, guarded]
         @test G.Run.next(root; io = devnull) == 0                               # → verify
-        verifier_said(root, id, "verify", fid, "MADE_WORSE"; quote_ = "The grid is a lattice, and square.")
+        verifier_said(root, id, "verify", fid, "HIDES_CODE_DEFECT"; quote_ = "The grid is a lattice, and square.")
         G.Run.collect(root; io = devnull)
         @test occursin("spectral", read(page, String)) && isempty(RUNS.load(root, id).unreverted)
     end
