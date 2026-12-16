@@ -4,6 +4,17 @@ Every tag has one entry: version, date, and MAJOR | MINOR | PATCH. Entries up to
 carry "instruments affected" and "rates comparable", which the 2.0.0 line drops: the instruments are
 being rebuilt, and nothing measures a recall rate any more.
 
+## 2.8.1 — 2026-12-16
+
+PATCH, on GBGHomogeneousTurbulence's request and the owner's word of 2026-12-16:
+
+- **`RULE.TEX.NO_HSCROLL` names its target.** The sites target the desktop: the article column at its
+  full width, which every window 1200 px wide or wider gets, measured as 816 px on a page and 788 px
+  inside a docstring. A narrower window and a phone are out of scope. A reader had filed formulas
+  that fit the desktop page for scrolling on a viewport of its own choosing.
+- **Equations on one line are a defect only when the line scrolls** at that width, whether joined by
+  `\quad` or `\qquad` or set in the columns of `aligned`. The old sentence named `\quad` alone.
+
 ## 2.8.0 — 2026-12-15
 
 MINOR, on the owner's word of 2026-12-15:
