@@ -15,8 +15,8 @@ using ...Model
 
 const NO_HSCROLL = Model.Rule(
     id = Symbol("RULE.TEX.NO_HSCROLL"),
-    statement = "No horizontal scroll: hand-wrap long signatures and display formulas with aligned/gathered.",
-    why = "Neither a rendered code block nor display math auto-wraps; inline math reflows and is exempt. Never pack several equations on one line behind `\\quad`.",
+    statement = "No horizontal scroll on the desktop page: a signature or a display formula wider than the article column is hand-wrapped, the formula with aligned/gathered.",
+    why = "Neither a rendered code block nor display math auto-wraps; inline math reflows and is exempt. The target is the article column at its full width, 816 px, which the site's theme gives every window 1200 px wide or wider and which holds about 90 monospace characters [measured in headless Chromium, 2026-12-16]; a narrower window and a phone are out of scope. Several equations on one line, joined by `\\quad` or `\\qquad` or set in the columns of `aligned`, are a defect only when that line scrolls at this width [ruled 2026-12-16, on GBGHomogeneousTurbulence's request: a reader had chosen its own narrow viewport].",
     intention = Model.Intention.DOCUMENTATION,
     filesets = [Model.FileSet.DOCSTRINGS, Model.FileSet.PAGES, Model.FileSet.RATIONALE],
     unchecked_reason = "judged by a reader; no program can decide it",
