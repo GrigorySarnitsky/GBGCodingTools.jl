@@ -69,9 +69,9 @@ KaTeX's blackboard font covers A–Z and k alone, so anything else — a digit, 
 Covered by a program.
 
 ### RULE.TEX.MATHBF
-Bold is admitted only for the strings a package lists, plus the identity, which every package is granted.
+Bold is `\boldsymbol`, always admitted; `\mathbf` is admitted only for the strings a package lists, plus the identity, which every package is granted.
 
-Bold means one thing in one package and another in the next; unlisted, it is a reader's guess.
+`\boldsymbol` sets a symbol bold italic, as ISO 80000-2 sets a vector or a tensor, and is the default; `\mathbf` sets it bold upright and does not embolden lowercase Greek. A `\mathbf` the package has not listed is a notation slip, caught by the list.
 
 Covered by a program.
 This package may set `mathbf_allowed`; unset, it is `String[]`.

@@ -545,8 +545,8 @@ const INLINE_MATH_SPLIT = Model.Rule(
 """
     MATHBF_ALLOWED
 
-The bold strings a package admits, as written: `\\mathbf{…}`, `\\boldsymbol{…}`, `\\bm{…}`. Every package
-is granted `\\mathbf{1}`, the identity; a [`Model.Setting`](@ref) lists the rest.
+The `\\mathbf` strings a package admits. Every package is granted `\\mathbf{1}`, the identity; anything
+else is the package's own notation and is listed by a [`Model.Setting`](@ref).
 """
 const MATHBF_ALLOWED = Model.Parameter(:mathbf_allowed, String[])
 
@@ -567,11 +567,11 @@ function mathbf(text::AbstractString, cfg)
     out = Model.Location[]
     for (i, line) in pairs(split(text, '\n'))
         # In the page's spelling on either surface, as `spacing` reads it: a docstring doubles every LaTeX
-        # backslash, and a package listed `\\boldsymbol{\\kappa}` once for its pages and once for its docstrings.
+        # backslash, and a string listed once must match on its pages and in its docstrings alike.
         masked = Texts.single_escapes(Texts.mask_code_spans(line))
-        # Every command that sets a symbol bold: reading `\\mathbf` alone let `\\boldsymbol{x}` stand in for
-        # `\\mathbf{x}` unreported (GBGCloudPhysics' wiring rehearsal, 2026-12-19).
-        for m in eachmatch(r"\\(?:mathbf|boldsymbol|bm)(?![A-Za-z])", masked)
+        # `\\boldsymbol` is the default bold, bold italic as ISO 80000-2 sets a vector or a tensor, and is
+        # never listed; `\\mathbf`, bold upright, is the exception a package names.
+        for m in eachmatch(r"\\mathbf(?![A-Za-z])", masked)
             use = m.match * braced_group(masked, m.offset + ncodeunits(m.match))
             use in allowed && continue
             push!(out, Model.Location(; file = "", line = i, text = use * " in: " * strip(String(line))))
@@ -599,8 +599,8 @@ const MATHBF_EXAMPLE = [Model.Setting(rule = Symbol("RULE.TEX.MATHBF"), name = :
 
 const MATHBF = Model.Rule(
     id = Symbol("RULE.TEX.MATHBF"),
-    statement = "Bold is admitted only for the strings a package lists, plus the identity, which every package is granted.",
-    why = "Bold means one thing in one package and another in the next; unlisted, it is a reader's guess.",
+    statement = "Bold is `\\boldsymbol`, always admitted; `\\mathbf` is admitted only for the strings a package lists, plus the identity, which every package is granted.",
+    why = "`\\boldsymbol` sets a symbol bold italic, as ISO 80000-2 sets a vector or a tensor, and is the default; `\\mathbf` sets it bold upright and does not embolden lowercase Greek. A `\\mathbf` the package has not listed is a notation slip, caught by the list.",
     intention = Model.Intention.DOCUMENTATION,
     filesets = [Model.FileSet.PAGES, Model.FileSet.RATIONALE, Model.FileSet.DOCSTRINGS],
     check = Model.ProgramCheck(Model.Input.SOURCE_TEXT, mathbf, false),
@@ -615,13 +615,11 @@ const MATHBF = Model.Rule(
             Model.Location[], "only the strings a package lists", MATHBF_EXAMPLE),
         Model.TextExample(Model.FileSet.PAGES, "# A page\n\nThe unit vector ``\\mathbf{\\hat{u}}`` here.\n",
             [Model.Location(; file = "docs/src/page.md", line = 3)], "only the strings a package lists", MATHBF_EXAMPLE),
-        # Bold by any command: each spelling is a string of its own, listed as written.
-        Model.TextExample(Model.FileSet.PAGES, "# A page\n\nThe position ``\\boldsymbol{x}`` and ``\\bm{u}``.\n",
-            [Model.Location(; file = "docs/src/page.md", line = 3), Model.Location(; file = "docs/src/page.md", line = 3)],
-            "only the strings a package lists"),
-        Model.TextExample(Model.FileSet.PAGES, "# A page\n\nThe unit vector ``\\boldsymbol{\\hat{k}}`` here.\n",
-            Model.Location[], "only the strings a package lists",
-            [Model.Setting(rule = Symbol("RULE.TEX.MATHBF"), name = :mathbf_allowed, value = ["\\boldsymbol{\\hat{k}}"])]),
+        # The default bold is never listed.
+        Model.TextExample(Model.FileSet.PAGES, "# A page\n\nThe position ``\\boldsymbol{x}`` and wavevector ``\\boldsymbol{\\kappa}``.\n",
+            Model.Location[], "always admitted"),
+        Model.TextExample(Model.FileSet.PAGES, "# A page\n\nThe position ``\\boldsymbol{x}``, and ``\\mathbf{x}`` beside it.\n",
+            [Model.Location(; file = "docs/src/page.md", line = 3)], "always admitted"),
     ])
 
 """

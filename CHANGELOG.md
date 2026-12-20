@@ -17,9 +17,9 @@ MINOR, on the owner's word of 2026-12-20, from GBGCloudPhysics' wiring rehearsal
   and 67 findings vanished without a word. Every reader of fences in the tool now follows one rule.
 - **`RULE.TEX.RENDERED_MATH` reads a paragraph whole.** A code span opened on the line before no
   longer hides the formula after it, and a formula wrapped across a line break is reported.
-- **`RULE.TEX.MATHBF` reads every bold command**, `\boldsymbol` and `\bm` as well as `\mathbf`; each
-  string a package admits is listed as written. `\boldsymbol{x}` had stood in for `\mathbf{x}`
-  unreported.
+- **`RULE.TEX.MATHBF` states that `\boldsymbol` is the default bold**, always admitted, and that
+  only `\mathbf` is checked against a package's list; a string listed once matches on its pages and
+  in its docstrings alike.
 
 ## 2.8.1 — 2026-12-16
 
