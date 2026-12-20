@@ -101,7 +101,9 @@ const DIMENSIONS = r"^\d+(?:×\d+)+$"
 # break. Read line by line, a span begun on the line before made the line's own backticks pair wrongly and
 # hid the formula after them, and a wrapped formula was never seen (GBGCloudPhysics' wiring rehearsal,
 # 2026-12-19: three formulas, none reported).
-const DOLLAR_ACROSS = r"\$(?:[^$\n]*[\\_^{}][^$\n]*|[^$\n]*\n[^$\n]*[\\_^{}][^$\n]*|[^$\n]*[\\_^{}][^$\n]*\n[^$\n]*)\$"
+# A dollar opens only before a non-space and closes only after one, as Julia's Markdown reads them; a price
+# and the next price a line later are not a formula.
+const DOLLAR_ACROSS = r"\$(?!\s)(?:[^$\n]*[\\_^{}][^$\n]*|[^$\n]*\n[^$\n]*[\\_^{}][^$\n]*|[^$\n]*[\\_^{}][^$\n]*\n[^$\n]*)(?<!\s)\$"
 function dollar_lines(lines)
     hits = Set{Int}()
     fenced = nothing; start = 0; par = String[]
@@ -109,6 +111,8 @@ function dollar_lines(lines)
         isempty(par) && return
         joined = join(par, '\n')
         masked = replace(joined, r"(?<!`)`(?!`)[^`]+(?<!`)`(?!`)" => m -> replace(m, r"[^\n]" => " "))
+        # A docstring's escaped dollar is a dollar on the page; its backslash is not mathematics.
+        masked = replace(masked, "\\\$" => "\$")
         for m in eachmatch(DOLLAR_ACROSS, masked)
             push!(hits, start + count(==('\n'), SubString(masked, 1, prevind(masked, m.offset))))
         end
@@ -121,6 +125,8 @@ function dollar_lines(lines)
         end
         fenced === nothing || continue
         isempty(strip(line)) && (read_paragraph(); continue)
+        # A list item is a paragraph of its own.
+        occursin(r"^\s*(?:[-*+]|\d+[.)])\s", line) && read_paragraph()
         isempty(par) && (start = i)
         push!(par, String(line))
     end
@@ -189,6 +195,8 @@ const RENDERED_MATH = Model.Rule(
             [Model.Location(; file = "docs/src/page.md", line = 4)], "never between dollar signs"),
         Model.TextExample(Model.FileSet.PAGES, "# A page\n\nThe bound \$|x| \\le 2 \\times\n10^{-18}\$ holds.\n",
             [Model.Location(; file = "docs/src/page.md", line = 3)], "never between dollar signs"),
+        Model.TextExample(Model.FileSet.PAGES, "# A page\n\n- the cost \$5 per run_time\n- and \$3 more\n\nThe fee is \$5 (see [^1])\nand \$10 after.\n",
+            Model.Location[], "never between dollar signs"),
         Model.TextExample(Model.FileSet.PAGES, "# A page\n\nThe bound ``\\varepsilon_0`` here.\n",
             Model.Location[], "never between dollar signs"),
         Model.TextExample(Model.FileSet.PAGES, "# A page\n\nThe bound `x ≤ y` holds.\n",
@@ -233,10 +241,18 @@ const RENDERED_MATH = Model.Rule(
 #   - between the digit groups of a number: `101\\,325`, three digits after the space.
 # The rule once excepted the differential alone, and so told a package to print "287.05J/kgK" and
 # "101325" (GBGCloudPhysics, the owner's ruling of 2026-12-20).
-const UNIT_SYMBOL = r"(?:Y|Z|E|P|T|G|M|k|h|da|d|c|m|\\mu\s*|µ|μ|n|p|f|a|z|y)?(?:mol|cd|Hz|Pa|Wb|lm|lx|Bq|Gy|Sv|kat|min|bar|eV|rad|sr|\\Omega|Ω|m|g|s|A|K|N|J|W|C|V|F|S|T|H|L|l|h)(?![A-Za-z])"
-const THIN_SPACE = Regex("\\\\,(?!\\s*(?:\\\\mathrm\\s*\\{\\s*d\\s*\\}|\\\\mathrm\\s+d|d)\\s*(?:\\^\\{?\\d+\\}?)?\\s*(?:\\\\[A-Za-z]+|[A-Za-z])(?![A-Za-z]))" *
-    "(?!\\s*(?:\\\\frac\\s*\\{\\s*)?(?:\\\\(?:mathrm|text|textrm)\\s*\\{\\s*" * UNIT_SYMBOL.pattern * "|\\^\\s*\\{?\\s*\\\\circ|\\\\%))" *
-    "(?!(?<=\\d\\\\,)\\d{3}(?!\\d))")
+const UNIT_SYMBOL = r"(?:Y|Z|E|P|T|G|M|k|h|da|d|c|m|\\mu\s*|µ|μ|n|p|f|a|z|y)?(?:mol|cd|Hz|Pa|Wb|lm|lx|Bq|Gy|Sv|kat|min|bar|eV|rad|sr|\\Omega|Ω|°C|m|g|s|A|K|N|J|W|C|V|F|S|T|H|L|l|h)(?=[}^_\s\\]|$)"
+# A thin space that is none of the three: not before a differential; not before a unit (after an
+# optional `\frac{`, a `\mu` or `\mathrm{\mu}` prefix, or the empty group `{}` that keeps `^\circ` off the
+# number); not before the next three digits of a number, the line break of a wrapped number allowed.
+const THIN_SPACE = Regex(replace(raw"\\,(?!\s*(?:\\mathrm\s*\{\s*d\s*\}|\\mathrm\s+d|d)\s*(?:\^\{?\d+\}?)?\s*(?:\\[A-Za-z]+|[A-Za-z])(?![A-Za-z]))(?!\s*(?:\\frac\s*\{\s*)?(?:\\mu\s*|\\(?:mathrm|text|textrm)\s*\{\s*\\mu\s*\}\s*|\{\}\s*)?(?:\\(?:mathrm|text|textrm)\s*\{\s*UNIT|\^\s*\{?\s*\\circ|\\%|°))(?!(?<=\d\\,)\s*\d{3}(?!\d))",
+                                 "UNIT" => UNIT_SYMBOL.pattern))
+# The last group of a number's decimals may be shorter than three, as in the SI Brochure's `43\,279.168\,29`.
+function decimal_tail(text::AbstractString, offset::Integer)
+    before = SubString(text, 1, prevind(text, offset))
+    after = SubString(text, nextind(text, nextind(text, offset)))
+    return occursin(r"\d\.\d{3}(?:\\,\d{3})*$", before) && occursin(r"^\s*\d{1,2}(?!\d)", after)
+end
 const SPACING_PATTERNS = [
     (THIN_SPACE, "a thin space by hand", "The integral ``\\int f \\, g`` converges.", "The integral ``\\int f g`` converges."),
     (r"\\[;:](?![a-zA-Z])", "a medium or thick space by hand", "The product ``a \\; b`` is associative.", "The product ``a b`` is associative."),
@@ -283,7 +299,7 @@ function spacing(text::AbstractString, cfg)
             masked = masked * " " * strip(Texts.single_escapes(Texts.mask_code_spans(lines[i + 1])))
         end
         (any(p -> occursin(p[1], masked), SPACING_PATTERNS[2:end]) ||
-         any(m -> !inside_upright(masked, m.offset), eachmatch(THIN_SPACE, masked))) &&
+         any(m -> !inside_upright(masked, m.offset) && !decimal_tail(masked, m.offset), eachmatch(THIN_SPACE, masked))) &&
             push!(out, Model.Location(; file = "", line = i, text = strip(String(line))))
     end
     return out
@@ -335,6 +351,15 @@ const SPACING = Model.Rule(
                      Model.TextExample(Model.FileSet.PAGES,
                         "# A page\n\nThe ratio ``q\\,\\mathrm{LWC}`` here.\n",
                         [Model.Location(; file = "docs/src/page.md", line = 3)], "before a unit or between units"),
+                     Model.TextExample(Model.FileSet.PAGES,
+                        "# A page\n\nThe radius ``5\\,\\mu\\mathrm{m}``, ``20\\,°\\mathrm{C}``, ``5\\,{}^\\circ\\mathrm{C}``, ``20\\,\\mathrm{°C}``.\n",
+                        Model.Location[], "before a unit or between units"),
+                     Model.TextExample(Model.FileSet.PAGES,
+                        "# A page\n\nThe state ``\\psi + \\,\\text{h.c.}`` here.\n",
+                        [Model.Location(; file = "docs/src/page.md", line = 3)], "before a unit or between units"),
+                     Model.TextExample(Model.FileSet.PAGES,
+                        "# A page\n\nThe numbers ``\\pi = 3.141\\,592\\,65`` and ``43\\,279.168\\,29``, and ``p_0 = 101\\,\n325`` wrapped.\n",
+                        Model.Location[], "between the digit groups of a number"),
                      # the digit groups of a number, three digits after each space
                      Model.TextExample(Model.FileSet.PAGES,
                         "# A page\n\nThe pressure ``p_0 = 101\\,325\\,\\mathrm{Pa}`` at sea level.\n",

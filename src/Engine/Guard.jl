@@ -482,7 +482,7 @@ has_mark(c) = occursin(r"^#!?(?:md|jl|nb|src)(?:\s|$)", c) || occursin(r"(?:^|\s
 function open_fence(t)
     fence = nothing
     for l in split(t, '\n')
-        m = match(r"^\s*(```+|~~~+)\s*(.*?)\s*$", l)
+        m = match(r"^\s*(```+(?!.*`)|~~~+)\s*(.*?)\s*$", l)
         m === nothing && continue
         if fence === nothing
             fence = String(m.captures[1])
@@ -564,7 +564,7 @@ function blocks_of(text::AbstractString)
     fence = nothing; info = nothing
     buf = IOBuffer()
     for line in split(text, '\n')
-        m = match(r"^\s*(```+|~~~+)\s*(.*?)\s*$", line)
+        m = match(r"^\s*(```+(?!.*`)|~~~+)\s*(.*?)\s*$", line)
         if m !== nothing && (fence === nothing || (first(m.captures[1]) == first(fence) &&
                                                    length(m.captures[1]) >= length(fence) && isempty(m.captures[2])))
             if fence === nothing

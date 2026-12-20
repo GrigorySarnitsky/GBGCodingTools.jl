@@ -341,6 +341,7 @@ end
 function collects_docstrings(path::AbstractString)
     isfile(path) || return true
     for line in eachline(path)
+        Texts.fence_line(line) || continue
         startswith(strip(line), "```@docs") && return true
         startswith(strip(line), "```@autodocs") && return true
     end

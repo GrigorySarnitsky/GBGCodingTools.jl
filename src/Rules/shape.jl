@@ -41,7 +41,7 @@ end
 # GBGHomogeneousTurbulence, 2026-10-18).
 function words(text::AbstractString)
     # the stand-in carries no spaces, so a formula and the punctuation on it stay one word, as they were
-    t = replace(String(text), r"```math.*?```"s => "M", r"(?<!`)``(?!`).*?(?<!`)``(?!`)"s => "M",
+    t = replace(String(text), r"(?ms)^[ \t]*```math(?![^\n]*`).*?^[ \t]*```" => "M", r"(?<!`)``(?!`).*?(?<!`)``(?!`)"s => "M",
                 r"\\\[.*?\\\]"s => "M", r"(?<!\$)\$[^\$\n]+\$(?!\$)" => "M")
     t = replace(t, r"\[((?:[^\[\]\n]|\n(?![ \t]*\n)|\[[^\[\]\n]*\])*)\]\((?:[^()\n]|\n(?![ \t]*\n)|\([^()\n]*\))*\)" => s"\1")
     return count(w -> !(w in ("—", "–", "-")), split(t))

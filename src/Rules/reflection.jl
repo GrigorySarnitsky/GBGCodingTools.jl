@@ -90,7 +90,7 @@ function argcov_one(d)
         fenced_splats = String[]
         lang = nothing
         for l in split(d.text, '\n')
-            m = match(r"^\s*(?:```|~~~)\s*([A-Za-z@]*)", l)
+            m = Texts.fence_line(l) ? match(r"^\s*(?:```|~~~)\s*([A-Za-z@]*)", l) : nothing
             if m !== nothing
                 lang = lang === nothing ? m.captures[1] : nothing
                 continue

@@ -45,7 +45,7 @@ function ai_banner(text::AbstractString, cfg)
     # before looking for code, or a page holding a `julia` example would read as a script itself. And
     # a script parses as Julia, which a page of prose never does: a page whose wrapping put `module`
     # or `const` at the start of a line was taken for a script and let through without its banner.
-    unfenced = replace(text, r"(?ms)^```.*?^```" => "")
+    unfenced = replace(text, r"(?ms)^```(?!.*`).*?^```" => "")
     is_script = occursin(r"(?m)^(using|import|function|const|module|struct|macro)\s", unfenced) && parses(text)
     is_script && !occursin(LITERATE_HEADING, text) && return Model.Location[]
     # Literate renders a full-line `# ` comment as prose, so the banner in a Literate source carries that
@@ -285,7 +285,7 @@ function api_structure(text::AbstractString, cfg)
         push!(out, Model.Location(; file = "", line = count(==('\n'), text[1:prevind(text, m.offset)]) + 1,
                                    text = "an empty block of collected docstrings renders as a heading with nothing under it"))
     end
-    for m in eachmatch(r"```@index"s, text)
+    for m in eachmatch(r"(?m)^[ \t]*```@index(?!.*`)", text)
         push!(out, Model.Location(; file = "", line = count(==('\n'), text[1:prevind(text, m.offset)]) + 1,
                                    text = "an index block: an API page is grouped by a person, never indexed"))
     end
@@ -1322,7 +1322,7 @@ function emphasis(text::AbstractString, cfg)
         level > depth && close_block()
         depth = level
         line = unquote(line)
-        if occursin(r"^\s*(```|~~~)", line)
+        if Texts.fence_line(line)
             close_block(); fence = !fence; continue
         end
         fence && continue

@@ -1132,7 +1132,7 @@ function delegation(doc::AbstractString)
         before = doc[1:prevind(doc, m.offset)]
         # a paragraph's opening, not a line inside one; and prose, not a fenced example
         (isempty(strip(before)) || occursin(r"\n[ \t]*\r?\n[ \t]*$", before)) || continue
-        isodd(count(l -> occursin(r"^[ \t]*(?:```|~~~)", l), split(before, '\n'))) && continue
+        isodd(count(fence_line, split(before, '\n'))) && continue
         name = String(last(split(m.captures[1], '.')))
         start = m.offset + first(findfirst(r"[Aa]s[ \t]+for", m.match)) - 1
         rest = doc[start:end]
@@ -1313,7 +1313,7 @@ function markdown_headings(text::AbstractString)
         u = match(r"^ {0,3}(=+|-+)\s*$", l)
         if u !== nothing && i > 1
             prev = rstrip(lines[i-1], '\r')
-            if !isempty(strip(prev)) && !occursin(r"^ {0,3}([-*+]\s|\d+[.)]\s|#|>|```|~~~)", prev) &&
+            if !isempty(strip(prev)) && !occursin(r"^ {0,3}([-*+]\s|\d+[.)]\s|#|>)", prev) && !fence_line(prev) &&
                !any(h -> h.line == i - 1, out)
                 push!(out, (line = i - 1, level = u.captures[1][1] == '=' ? 1 : 2, name = String(strip(prev))))
             end
@@ -1511,7 +1511,7 @@ reading(text::AbstractString) = flatten(join((reading_line(l) for l in split(Str
 # backslash the page shows once; a quote copied from the page is never escaped.
 function reading_line(line::AbstractString; escaped::Bool = false)
     l = String(line)
-    occursin(r"^\s*```", l) && return ""                         # a fence line renders as nothing
+    fence_line(l) && return ""                         # a fence line renders as nothing
     l = replace(l, r"^\s*!!!\s+\w+(?:\s+\"(.*)\")?\s*$" => s"\1")  # an admonition renders as its title
     l = replace(l, r"\s+#src\s*$" => "")                          # Literate's end-of-line filter
     l = replace(l, r"^\s*#!?(?:md|jl|nb|src)\s+" => "")           # Literate's line filters, `#md # …`

@@ -231,7 +231,7 @@ function full_inline(root::AbstractString, cfg)
             # rather than a DOI was missed (GBGStreamingStatistics' `transition_density`, 2026-10-03).
             blocks = UnitRange{Int}[]
             masked_body = Texts.mask_code_spans(body)
-            fenced = [isodd(count(l -> occursin(r"^\s*(?:```|~~~)", l), split(body[1:prevind(body, m.offset)], '\n')))
+            fenced = [isodd(count(Texts.fence_line, split(body[1:prevind(body, m.offset)], '\n')))
                       for m in eachmatch(r"(?m)^[ \t]*References?:[ \t\r]*$", masked_body)]
             for (m, inside) in zip(eachmatch(r"(?m)^[ \t]*References?:[ \t\r]*$", masked_body), fenced)
                 (at !== nothing && m.offset > first(at)) && continue
