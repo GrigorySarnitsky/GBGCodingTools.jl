@@ -116,7 +116,7 @@ function units(root::AbstractString, files, owners::Union{Nothing,Dict{String,St
             for line in split(read(path, String), '\n')
                 # A fenced block is code, a diagram or a doctest — never prose a reader parses, and
                 # counting its words measures the example rather than the writing.
-                if startswith(strip(line), "```")
+                if Texts.fence_line(line)
                     fenced = !fenced
                     continue
                 end

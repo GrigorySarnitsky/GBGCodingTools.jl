@@ -802,7 +802,7 @@ function commands(code::AbstractString)
             append!(out, prompt_command(m.captures[1], n)); push!(julia, "")
         elseif shell !== nothing && !inside
             push!(julia, something(shell.captures[1], replace(something(shell.captures[2], ""), "\\\"" => "\"")))
-        elseif occursin(r"^\s*(?:`{3,}|~{3,})", l)
+        elseif occursin(r"^\s*(?:`{3,}(?!.*`)|~{3,})", l)
             push!(julia, "")
         else
             push!(julia, replace(l, r"^\s*julia>\s?" => ""))
@@ -930,7 +930,7 @@ function install_units(text::AbstractString; hide_comments::Bool)
     blank_before = true
     for (n, raw) in enumerate(split(text, '\n'))
         l = unquote(raw)
-        m = match(r"^[ \t]*(`{3,}|~{3,})(.*)$", l)
+        m = match(r"^[ \t]*(`{3,}(?!.*`)|~{3,})(.*)$", l)
         if fence !== nothing
             if m !== nothing && m.captures[1][1] == fence[1] && length(m.captures[1]) >= length(fence) && isempty(strip(m.captures[2]))
                 push!(out, (:block, code_line, join(code, '\n'))); fence = nothing; blank_before = true

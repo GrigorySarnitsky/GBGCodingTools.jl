@@ -982,7 +982,7 @@ function body_signatures(doc::AbstractString)
     indented(l) = startswith(l, "    ") || startswith(l, '\t')
     while i <= length(lines)
         l = lines[i]
-        m = match(r"^\s*(`{3,}|~{3,})", l)
+        m = match(r"^\s*(`{3,}(?!.*`)|~{3,})", l)
         if isempty(fence) && m !== nothing
             fence = m.captures[1]; i += 1; continue
         elseif !isempty(fence)
@@ -1230,10 +1230,17 @@ function headings(path::AbstractString)
     return out
 end
 
+# A line that opens or closes a fenced block, at any indentation: three or more backticks with no
+# backtick after them on the line, or three or more tildes. CommonMark forbids a backtick in a backtick
+# fence's info string, and Julia's Markdown agrees: a line that opens with backticks and has another one
+# later is prose. Read as a fence, it once turned the rest of a page into code and hid 67 findings
+# without a word (GBGCloudPhysics' wiring rehearsal, 2026-12-19).
+fence_line(line::AbstractString) = occursin(r"^\s*(?:`{3,}(?!.*`)|~{3,})", line)
+
 # A line that opens a fenced code block: three or more backticks or tildes, indented at most three
 # spaces. Returns the character and how many of it, or `nothing`.
 function fence_of(line::AbstractString)
-    m = match(r"^ {0,3}(`{3,}|~{3,})", line)
+    m = match(r"^ {0,3}(`{3,}(?!.*`)|~{3,})", line)
     return m === nothing ? nothing : (m.captures[1][1], length(m.captures[1]))
 end
 
@@ -1700,7 +1707,7 @@ function page_structure(text::AbstractString)
             mi = match(item, l)
             list_col = mi === nothing ? 0 : ncodeunits(mi.captures[1])
         end
-        m = match(r"^((?:\s*(?:[-*+]|\d+[.)])\s+)?)(\s*)(`{3,}|~{3,})(.*)$", l)
+        m = match(r"^((?:\s*(?:[-*+]|\d+[.)])\s+)?)(\s*)(`{3,}(?!.*`)|~{3,})(.*)$", l)
         if m !== nothing && !occursin(first(m.captures[3]), m.captures[4])
             run = m.captures[3]
             edge = !isempty(m.captures[1]) ? ncodeunits(m.captures[1]) :

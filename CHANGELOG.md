@@ -4,6 +4,23 @@ Every tag has one entry: version, date, and MAJOR | MINOR | PATCH. Entries up to
 carry "instruments affected" and "rates comparable", which the 2.0.0 line drops: the instruments are
 being rebuilt, and nothing measures a recall rate any more.
 
+## 2.9.0 — 2026-12-20
+
+MINOR, on the owner's word of 2026-12-20, from GBGCloudPhysics' wiring rehearsal:
+
+- **`RULE.TEX.SPACING` excepts the thin spaces typesetting sets.** Besides the one before a
+  differential: before a unit and between units, set upright (`287.05\,\mathrm{J}`,
+  `\frac{\text{J}}{\text{kg}\,\text{K}}`, `0\,^\circ\mathrm{C}`), and between the digit groups of a
+  number (`101\,325`), as the SI Brochure has them. The rule asked a package to print "287.05J/kgK".
+- **A line that opens with backticks and has another backtick later is prose, not a fence**, as
+  CommonMark and Julia's Markdown read it. Read as a fence, it turned the rest of a page into code,
+  and 67 findings vanished without a word. Every reader of fences in the tool now follows one rule.
+- **`RULE.TEX.RENDERED_MATH` reads a paragraph whole.** A code span opened on the line before no
+  longer hides the formula after it, and a formula wrapped across a line break is reported.
+- **`RULE.TEX.MATHBF` reads every bold command**, `\boldsymbol` and `\bm` as well as `\mathbf`; each
+  string a package admits is listed as written. `\boldsymbol{x}` had stood in for `\mathbf{x}`
+  unreported.
+
 ## 2.8.1 — 2026-12-16
 
 PATCH, on GBGHomogeneousTurbulence's request and the owner's word of 2026-12-16:

@@ -426,7 +426,7 @@ function sentence_opener(text::AbstractString, cfg)
     # `conditional_density_standard_error` continued its sentence so and was told it opened one (2026-10-03).
     fence = nothing; last_fenced = ""; runs_on = false
     for (n, line) in pairs(split(text, '\n'))
-        f = match(r"^\s*(`{3,}|~{3,})\s*([A-Za-z]*)", line)
+        f = match(r"^\s*(`{3,}(?!.*`)|~{3,})\s*([A-Za-z]*)", line)
         if f !== nothing && (fence === nothing || (f.captures[1][1] == fence[2][1] && length(f.captures[1]) >= length(fence[2]) && isempty(f.captures[2])))
             if fence === nothing
                 fence = (f.captures[2], f.captures[1]); last_fenced = ""
@@ -535,7 +535,7 @@ function section_order(src::AbstractString, cfg)
         fields = false; caveat = false; fence = false; offset = 1
         for line in split(d.text, '\n')
             here = offset; offset += ncodeunits(line) + 1
-            startswith(lstrip(line), "```") && (fence = !fence; continue)
+            Texts.fence_line(line) && (fence = !fence; continue)
             fence && continue
             if rstrip(line) == "# Fields"
                 fields = true

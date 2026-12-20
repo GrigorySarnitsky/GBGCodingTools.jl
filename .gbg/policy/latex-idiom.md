@@ -119,9 +119,9 @@ A span that renders as its own source is a formula the reader never sees, and th
 Covered by a program.
 
 ### RULE.TEX.SPACING
-Spacing inside a formula is the renderer's: no thin space except before a differential, no medium or thick space, no negative thin space before a sized delimiter, and none of them doubled.
+Spacing inside a formula is the renderer's, but for the thin spaces typesetting sets: no thin space except before a differential, before a unit or between units, and between the digit groups of a number; no medium or thick space, no negative thin space before a sized delimiter, and none of them doubled.
 
-Hand spacing is tuned to one renderer at one font size and is wrong in every other setting.
+Hand spacing is tuned to one renderer at one font size and is wrong in every other setting. The thin spaces excepted are typesetting's own, not tuning: a differential is set off from its integrand, and the SI Brochure (BIPM, 9th edition, 2019) separates a number from its unit by a space, the unit symbols of a product by a space or a half-high dot, and the digits of a long number into groups of three by a thin space. The rule excepted the differential alone until the owner's ruling of 2026-12-20, and so asked a package to print 287.05J/kgK.
 
 Covered by a program.
 

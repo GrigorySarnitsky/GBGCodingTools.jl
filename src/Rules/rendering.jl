@@ -19,8 +19,8 @@ import Markdown
 # The character of a line that opens or closes a fenced block — ``` or `~~~`, both CommonMark fences —
 # or `nothing` for any other line.
 function fence_char(line::AbstractString)
-    s = strip(line)
-    return startswith(s, "```") ? '`' : startswith(s, "~~~") ? '~' : nothing
+    Texts.fence_line(line) || return nothing
+    return first(lstrip(line))
 end
 
 # ─────────────────────────────────────────────────────────────────── a table indented into a list
@@ -436,7 +436,7 @@ function indented_code(text::AbstractString, cfg)
     lines = split(String(text), '\n')
     tagged = copy(lines); fenced = falses(length(lines)); fence = nothing
     for (i, l) in pairs(lines)
-        m = match(r"^(\s*)(`{3,}|~{3,})(.*)$", l)
+        m = match(r"^(\s*)(`{3,}(?!.*`)|~{3,})(.*)$", l)
         if fence === nothing
             m === nothing && continue
             fence = m.captures[2]; fenced[i] = true

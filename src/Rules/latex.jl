@@ -18,8 +18,8 @@ using ...Texts
 # The character of a line that opens or closes a fenced block — ``` or `~~~`, both CommonMark fences —
 # or `nothing` for any other line.
 function fence_char(line::AbstractString)
-    s = strip(line)
-    return startswith(s, "```") ? '`' : startswith(s, "~~~") ? '~' : nothing
+    Texts.fence_line(line) || return nothing
+    return first(lstrip(line))
 end
 
 """
@@ -96,6 +96,38 @@ const CODE_SYNTAX = r"[(\[{=;\"]|->|\w\.\w"
 # Julia prints an array's dimensions this way, and a docstring quoting that print is quoting code.
 const DIMENSIONS = r"^\d+(?:×\d+)+$"
 
+# The lines on which a formula between dollar signs starts. A paragraph is read whole, as Markdown reads
+# it: a code span may open on one line and close on the next, and a formula may be wrapped across a line
+# break. Read line by line, a span begun on the line before made the line's own backticks pair wrongly and
+# hid the formula after them, and a wrapped formula was never seen (GBGCloudPhysics' wiring rehearsal,
+# 2026-12-19: three formulas, none reported).
+const DOLLAR_ACROSS = r"\$(?:[^$\n]*[\\_^{}][^$\n]*|[^$\n]*\n[^$\n]*[\\_^{}][^$\n]*|[^$\n]*[\\_^{}][^$\n]*\n[^$\n]*)\$"
+function dollar_lines(lines)
+    hits = Set{Int}()
+    fenced = nothing; start = 0; par = String[]
+    function read_paragraph()
+        isempty(par) && return
+        joined = join(par, '\n')
+        masked = replace(joined, r"(?<!`)`(?!`)[^`]+(?<!`)`(?!`)" => m -> replace(m, r"[^\n]" => " "))
+        for m in eachmatch(DOLLAR_ACROSS, masked)
+            push!(hits, start + count(==('\n'), SubString(masked, 1, prevind(masked, m.offset))))
+        end
+        empty!(par)
+    end
+    for (i, line) in pairs(lines)
+        c = fence_char(line)
+        if c !== nothing
+            read_paragraph(); fenced = fenced === nothing ? c : c == fenced ? nothing : fenced; continue
+        end
+        fenced === nothing || continue
+        isempty(strip(line)) && (read_paragraph(); continue)
+        isempty(par) && (start = i)
+        push!(par, String(line))
+    end
+    read_paragraph()
+    return hits
+end
+
 """
     rendered_math(text, cfg) -> Vector{Model.Location}
 
@@ -108,8 +140,10 @@ interpolate in a docstring; mathematics takes the one spelling that works in bot
 """
 function rendered_math(text::AbstractString, cfg)
     out = Model.Location[]
+    lines = split(text, '\n')
+    dollars = dollar_lines(lines)
     fenced = nothing                   # the open fence's character
-    for (i, line) in pairs(split(text, '\n'))
+    for (i, line) in pairs(lines)
         raw = String(line)
         # A fenced block is code, and a code span is code: an interpolation such as `"\$(a)_\$(b)"` has
         # two dollars with an underscore between them and is not a formula. Both were read as one.
@@ -117,7 +151,7 @@ function rendered_math(text::AbstractString, cfg)
         c = fence_char(raw)
         c === nothing || ((fenced = fenced === nothing ? c : c == fenced ? nothing : fenced); continue)
         fenced === nothing || continue
-        if occursin(DOLLAR_MATH, Texts.mask_code_spans(raw))
+        if i in dollars
             push!(out, Model.Location(; file = "", line = i, text = strip(raw)))
             continue
         end
@@ -150,6 +184,10 @@ const RENDERED_MATH = Model.Rule(
     check = Model.ProgramCheck(Model.Input.SOURCE_TEXT, rendered_math, false),
     examples = [
         Model.TextExample(Model.FileSet.PAGES, "# A page\n\nThe bound \$\\varepsilon_0\$ here.\n",
+            [Model.Location(; file = "docs/src/page.md", line = 3)], "never between dollar signs"),
+        Model.TextExample(Model.FileSet.PAGES, "# A page\n\nThe call `f(a,\nb)` with \$x_0\$ and `g(c)` here.\n",
+            [Model.Location(; file = "docs/src/page.md", line = 4)], "never between dollar signs"),
+        Model.TextExample(Model.FileSet.PAGES, "# A page\n\nThe bound \$|x| \\le 2 \\times\n10^{-18}\$ holds.\n",
             [Model.Location(; file = "docs/src/page.md", line = 3)], "never between dollar signs"),
         Model.TextExample(Model.FileSet.PAGES, "# A page\n\nThe bound ``\\varepsilon_0`` here.\n",
             Model.Location[], "never between dollar signs"),
@@ -184,17 +222,42 @@ const RENDERED_MATH = Model.Rule(
             [Model.Location(; file = "src/Example.jl", line = 4)], "never between dollar signs"),
     ])
 
-# The thin space before a differential is the one the statement excepts, in every spelling of the
-# differential: `\\,\\mathrm{d}x`, `\\, \\mathrm{d}x`, `\\,dx` and `\\,d^3x`. A differential is `d`
-# and one variable — a letter or a control word such as `\\theta` — and then no letter: `a\\,d_k` is
-# a product with an index, and reading any `d` as a differential let it through.
-const DIFFERENTIAL = r"\\,(?!\s*(?:\\mathrm\s*\{\s*d\s*\}|\\mathrm\s+d|d)\s*(?:\^\{?\d+\}?)?\s*(?:\\[A-Za-z]+|[A-Za-z])(?![A-Za-z]))"
+# The thin spaces the statement excepts are those established typesetting sets, not tuning:
+#   - before a differential, in every spelling of it: `\\,\\mathrm{d}x`, `\\, \\mathrm{d}x`, `\\,dx`,
+#     `\\,d^3x`. A differential is `d` and one variable, a letter or a control word such as `\\theta`,
+#     and then no letter: `a\\,d_k` is a product with an index, and reading any `d` as one let it through;
+#   - before a unit and between units: `287.05\\,\\mathrm{J}`, `\\frac{\\text{J}}{\\text{kg}\\,\\text{K}}`,
+#     `0\\,^\\circ\\mathrm{C}`, `5\\,\\%`. A unit is an SI symbol, with a prefix, set upright: a thin space
+#     before an upright group that opens with one, before `^\\circ` or `\\%`, or anywhere inside an upright
+#     group (`\\mathrm{J\\,kg^{-1}}`). Spaced from a variable, `a\\,m` is still a hit: `m` is not upright;
+#   - between the digit groups of a number: `101\\,325`, three digits after the space.
+# The rule once excepted the differential alone, and so told a package to print "287.05J/kgK" and
+# "101325" (GBGCloudPhysics, the owner's ruling of 2026-12-20).
+const UNIT_SYMBOL = r"(?:Y|Z|E|P|T|G|M|k|h|da|d|c|m|\\mu\s*|µ|μ|n|p|f|a|z|y)?(?:mol|cd|Hz|Pa|Wb|lm|lx|Bq|Gy|Sv|kat|min|bar|eV|rad|sr|\\Omega|Ω|m|g|s|A|K|N|J|W|C|V|F|S|T|H|L|l|h)(?![A-Za-z])"
+const THIN_SPACE = Regex("\\\\,(?!\\s*(?:\\\\mathrm\\s*\\{\\s*d\\s*\\}|\\\\mathrm\\s+d|d)\\s*(?:\\^\\{?\\d+\\}?)?\\s*(?:\\\\[A-Za-z]+|[A-Za-z])(?![A-Za-z]))" *
+    "(?!\\s*(?:\\\\frac\\s*\\{\\s*)?(?:\\\\(?:mathrm|text|textrm)\\s*\\{\\s*" * UNIT_SYMBOL.pattern * "|\\^\\s*\\{?\\s*\\\\circ|\\\\%))" *
+    "(?!(?<=\\d\\\\,)\\d{3}(?!\\d))")
 const SPACING_PATTERNS = [
-    (DIFFERENTIAL, "a thin space by hand", "The integral ``\\int f \\, g`` converges.", "The integral ``\\int f g`` converges."),
+    (THIN_SPACE, "a thin space by hand", "The integral ``\\int f \\, g`` converges.", "The integral ``\\int f g`` converges."),
     (r"\\[;:](?![a-zA-Z])", "a medium or thick space by hand", "The product ``a \\; b`` is associative.", "The product ``a b`` is associative."),
     (r"\\!\\[bB]ig[lr]", "a negative thin space before a sized delimiter", "The sum ``\\!\\bigl( a \\bigr)`` is finite.", "The sum ``\\bigl( a \\bigr)`` is finite."),
     (r"\\!\\!", "doubled negative thin spaces", "The integral ``\\int\\!\\! f`` over the domain.", "The integral ``\\int f`` over the domain."),
 ]
+
+# Whether the offset falls inside an upright group, `\mathrm{…}`, `\text{…}` or `\textrm{…}`, still open there.
+function inside_upright(text::AbstractString, offset::Integer)
+    for m in eachmatch(r"\\(?:mathrm|text|textrm)\s*\{", text)
+        m.offset < offset || break
+        depth, i = 1, m.offset + ncodeunits(m.match)
+        while i < offset && depth > 0
+            c = codeunit(text, i)
+            depth += c == UInt8('{') ? 1 : c == UInt8('}') ? -1 : 0
+            i += 1
+        end
+        depth > 0 && return true
+    end
+    return false
+end
 
 """
     spacing(text, cfg) -> Vector{Model.Location}
@@ -204,7 +267,7 @@ medium or thick space, a negative thin space pulling a sized delimiter closer, a
 The arguments are `text`, the file's prose, and `cfg`, which this rule does not read. Returns one
 location per line.
 
-The exception is the one the rule states: a thin space before a differential is idiom, not tuning.
+Excepted, as the rule states: a thin space before a differential, a unit, or a number's digit group.
 """
 function spacing(text::AbstractString, cfg)
     out = Model.Location[]
@@ -219,7 +282,8 @@ function spacing(text::AbstractString, cfg)
         if i < length(lines) && occursin(r"\\,\s*(?:\\mathrm\s*)?$", masked)
             masked = masked * " " * strip(Texts.single_escapes(Texts.mask_code_spans(lines[i + 1])))
         end
-        any(p -> occursin(p[1], masked), SPACING_PATTERNS) &&
+        (any(p -> occursin(p[1], masked), SPACING_PATTERNS[2:end]) ||
+         any(m -> !inside_upright(masked, m.offset), eachmatch(THIN_SPACE, masked))) &&
             push!(out, Model.Location(; file = "", line = i, text = strip(String(line))))
     end
     return out
@@ -227,8 +291,8 @@ end
 
 const SPACING = Model.Rule(
     id = Symbol("RULE.TEX.SPACING"),
-    statement = "Spacing inside a formula is the renderer's: no thin space except before a differential, no medium or thick space, no negative thin space before a sized delimiter, and none of them doubled.",
-    why = "Hand spacing is tuned to one renderer at one font size and is wrong in every other setting.",
+    statement = "Spacing inside a formula is the renderer's, but for the thin spaces typesetting sets: no thin space except before a differential, before a unit or between units, and between the digit groups of a number; no medium or thick space, no negative thin space before a sized delimiter, and none of them doubled.",
+    why = "Hand spacing is tuned to one renderer at one font size and is wrong in every other setting. The thin spaces excepted are typesetting's own, not tuning: a differential is set off from its integrand, and the SI Brochure (BIPM, 9th edition, 2019) separates a number from its unit by a space, the unit symbols of a product by a space or a half-high dot, and the digits of a long number into groups of three by a thin space. The rule excepted the differential alone until the owner's ruling of 2026-12-20, and so asked a package to print 287.05J/kgK.",
     intention = Model.Intention.DOCUMENTATION,
     filesets = [Model.FileSet.PAGES, Model.FileSet.RATIONALE, Model.FileSet.DOCSTRINGS],
     check = Model.ProgramCheck(Model.Input.SOURCE_TEXT, spacing, false),
@@ -260,7 +324,24 @@ const SPACING = Model.Rule(
                         Model.Location[], "except before a differential"),
                      Model.TextExample(Model.FileSet.PAGES,
                         "# A page\n\nThe product ``a\\,\nb_k`` is finite.\n",
-                        [Model.Location(; file = "docs/src/page.md", line = 3)], "except before a differential")],
+                        [Model.Location(; file = "docs/src/page.md", line = 3)], "except before a differential"),
+                     # before a unit and between units, set upright; spaced from a variable it is a hit
+                     Model.TextExample(Model.FileSet.PAGES,
+                        "# A page\n\nThe constant ``R_\\mathrm{a} = 287.05\\,\\frac{\\text{J}}{\\text{kg}\\,\\text{K}}``, at ``0\\,^\\circ\\mathrm{C}``, ``g = 9.81\\,\\mathrm{m\\,s^{-2}}``, ``5\\,\\%``.\n",
+                        Model.Location[], "before a unit or between units"),
+                     Model.TextExample(Model.FileSet.PAGES,
+                        "# A page\n\nThe product ``a\\,m`` of the two.\n",
+                        [Model.Location(; file = "docs/src/page.md", line = 3)], "before a unit or between units"),
+                     Model.TextExample(Model.FileSet.PAGES,
+                        "# A page\n\nThe ratio ``q\\,\\mathrm{LWC}`` here.\n",
+                        [Model.Location(; file = "docs/src/page.md", line = 3)], "before a unit or between units"),
+                     # the digit groups of a number, three digits after each space
+                     Model.TextExample(Model.FileSet.PAGES,
+                        "# A page\n\nThe pressure ``p_0 = 101\\,325\\,\\mathrm{Pa}`` at sea level.\n",
+                        Model.Location[], "between the digit groups of a number"),
+                     Model.TextExample(Model.FileSet.PAGES,
+                        "# A page\n\nThe count ``12\\,5`` here.\n",
+                        [Model.Location(; file = "docs/src/page.md", line = 3)], "between the digit groups of a number")],
                     # The same rule on the other surface, where every LaTeX backslash is doubled. Both
                     # directions: a hand-spaced formula in a docstring is still reported, and the
                     # differential — which a docstring must write `\\\\,\\\\mathrm{d}x` — is not.
@@ -269,7 +350,10 @@ const SPACING = Model.Rule(
                         [Model.Location(; file = "src/Example.jl", line = 5)], "a medium or thick space by hand"),
                      Model.TextExample(Model.FileSet.DOCSTRINGS,
                         "module M\n\"\"\"\n    f(x)\n\nThe integral ``\\\\int_\\\\Omega f\\\\,\\\\mathrm{d}x`` vanishes.\n\"\"\"\nf(x) = x\nend\n",
-                        Model.Location[], "a medium or thick space by hand")]))
+                        Model.Location[], "a medium or thick space by hand"),
+                     Model.TextExample(Model.FileSet.DOCSTRINGS,
+                        "module M\n\"\"\"\n    f(x)\n\nThe constant ``287.05 \\\\, \\\\frac{\\\\text{J}}{\\\\text{kg} \\\\, \\\\text{K}}`` here.\n\"\"\"\nf(x) = x\nend\n",
+                        Model.Location[], "before a unit or between units")]))
 
 const MATHBB_DIGIT = pattern_rule("RULE.TEX.MATHBB",
     "Blackboard bold is written only on a capital letter or k, the glyphs the renderer has; the identity is written \\mathbf{1}.",
@@ -323,10 +407,10 @@ function leftright(text::AbstractString, cfg)
     block = nothing; start = 0
     for (i, line) in pairs(lines)
         t = strip(line)
-        if block === nothing && startswith(t, "```math")
+        if block === nothing && startswith(t, "```math") && Texts.fence_line(t)
             block = String[]; start = i; continue
         elseif block !== nothing
-            if startswith(t, "```")
+            if Texts.fence_line(t)
                 f = strip(join(block, "\n"))
                 sized(f) && !(f in allowed) && push!(out, Model.Location(; file = "", line = start, text = first(f, 120)))
                 block = nothing
@@ -436,8 +520,8 @@ const INLINE_MATH_SPLIT = Model.Rule(
 """
     MATHBF_ALLOWED
 
-The `\\mathbf` strings a package admits. Every package is granted `\\mathbf{1}`, the identity; anything
-else is the package's own notation and is listed by a [`Model.Setting`](@ref).
+The bold strings a package admits, as written: `\\mathbf{…}`, `\\boldsymbol{…}`, `\\bm{…}`. Every package
+is granted `\\mathbf{1}`, the identity; a [`Model.Setting`](@ref) lists the rest.
 """
 const MATHBF_ALLOWED = Model.Parameter(:mathbf_allowed, String[])
 
@@ -457,9 +541,13 @@ function mathbf(text::AbstractString, cfg)
     end
     out = Model.Location[]
     for (i, line) in pairs(split(text, '\n'))
-        masked = Texts.mask_code_spans(line)
-        for m in eachmatch(r"\\mathbf", masked)
-            use = "\\mathbf" * braced_group(masked, m.offset + ncodeunits(m.match))
+        # In the page's spelling on either surface, as `spacing` reads it: a docstring doubles every LaTeX
+        # backslash, and a package listed `\\boldsymbol{\\kappa}` once for its pages and once for its docstrings.
+        masked = Texts.single_escapes(Texts.mask_code_spans(line))
+        # Every command that sets a symbol bold: reading `\\mathbf` alone let `\\boldsymbol{x}` stand in for
+        # `\\mathbf{x}` unreported (GBGCloudPhysics' wiring rehearsal, 2026-12-19).
+        for m in eachmatch(r"\\(?:mathbf|boldsymbol|bm)(?![A-Za-z])", masked)
+            use = m.match * braced_group(masked, m.offset + ncodeunits(m.match))
             use in allowed && continue
             push!(out, Model.Location(; file = "", line = i, text = use * " in: " * strip(String(line))))
         end
@@ -502,6 +590,13 @@ const MATHBF = Model.Rule(
             Model.Location[], "only the strings a package lists", MATHBF_EXAMPLE),
         Model.TextExample(Model.FileSet.PAGES, "# A page\n\nThe unit vector ``\\mathbf{\\hat{u}}`` here.\n",
             [Model.Location(; file = "docs/src/page.md", line = 3)], "only the strings a package lists", MATHBF_EXAMPLE),
+        # Bold by any command: each spelling is a string of its own, listed as written.
+        Model.TextExample(Model.FileSet.PAGES, "# A page\n\nThe position ``\\boldsymbol{x}`` and ``\\bm{u}``.\n",
+            [Model.Location(; file = "docs/src/page.md", line = 3), Model.Location(; file = "docs/src/page.md", line = 3)],
+            "only the strings a package lists"),
+        Model.TextExample(Model.FileSet.PAGES, "# A page\n\nThe unit vector ``\\boldsymbol{\\hat{k}}`` here.\n",
+            Model.Location[], "only the strings a package lists",
+            [Model.Setting(rule = Symbol("RULE.TEX.MATHBF"), name = :mathbf_allowed, value = ["\\boldsymbol{\\hat{k}}"])]),
     ])
 
 """
