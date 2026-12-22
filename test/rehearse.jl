@@ -1111,17 +1111,20 @@ end
                     @test G.Answer.answer(root, q.id, "fix it on my ruling"; io = devnull) == 2
                 end
                 idx = joinpath(root, "docs", "src", "index.md")
-                write(idx, replace(read(idx, String), "The grid is a lattice." => "The grid is a spectral lattice."))
+                # The repair adds a formula, which the guard refuses but on the ruling: the files the
+                # verdict's question showed are licensed, open run or closed (GBGCloudPhysics, 2026-12-22).
+                write(idx, replace(read(idx, String), "The grid is a lattice." => "The grid is a spectral lattice of ``N^3`` points."))
                 out = IOBuffer()
                 @test G.Docfix.commit(root, "repair of " * fid; io = out, finding = fid) == 0
-                @test occursin("closed on the owner's ruling", String(take!(out)))
+                said = String(take!(out))
+                @test occursin("closed on the owner's ruling", said) && occursin("on the owner's ruling: mathematics changed", said)
                 run = RUNS.load(root, id)
                 @test RUNS.closed(run, fid) && run.fixes[end].note == RUNS.REPAIRED_NOTE
                 @test run.fixes[end].commit == RUNS.head_commit(root)
                 if !closed_first
                     to_close(root, id)
                     @test G.Run.close_run(root; io = devnull) == 0           # nothing open: the run ends clean
-                    @test occursin("The grid is a spectral lattice.", read(idx, String))
+                    @test occursin("The grid is a spectral lattice of ``N^3`` points.", read(idx, String))
                 end
             end
         end

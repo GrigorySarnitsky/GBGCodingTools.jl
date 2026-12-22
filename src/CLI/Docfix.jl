@@ -202,6 +202,15 @@ function commit(root::AbstractString, message::AbstractString; io::IO = stdout,
                     isempty(files) || (union!(ruled, files); licence[x] = files)
                 end
             end
+        else
+            # No run open: a repair the owner ruled on after its run closed is licensed by that run's
+            # record, which is where `gbg answer` sends the session (GBGCloudPhysics, 2026-12-22).
+            for x in ids
+                found = Orchestration.Runs.question_of(root, x * "-code")
+                found === nothing && continue
+                files = Orchestration.Runs.ruled_files(found[2], x)
+                isempty(files) || (union!(ruled, files); licence[x] = files)
+            end
         end
     end
     # The run's marks are the tool's to write. A message typing one — a guard or revert trailer — could

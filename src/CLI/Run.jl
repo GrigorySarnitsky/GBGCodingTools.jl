@@ -880,6 +880,7 @@ function grade(root::AbstractString, run::Model.Run, verdicts; cfg::Model.Config
     # would carry an answered question and an unanswerable second one under the same id, and `parked`
     # read the first. His earlier ruling is carried into the new question rather than overwritten: it is
     # what the fix was made on (found verifying the review's fixes, 2026-09-27).
+    licences = copy(run.licences)
     for f in todo
         verdict = graded[f.id]
         verdict in (Model.Verdict.HIDES_CODE_DEFECT, Model.Verdict.MADE_WORSE) || continue
@@ -893,11 +894,24 @@ function grade(root::AbstractString, run::Model.Run, verdicts; cfg::Model.Config
                                 (isempty(old.direction) ? "" : ", with the direction \"" * old.direction * "\"") * ".")
         end
         k === nothing ? push!(questions, q) : (questions[k] = q)
+        # What a ruling on it licenses, recorded now as `park` records it: the files the finding names and
+        # the files its fix changed, which the repair edits. Unrecorded, "fix it on my ruling" licensed
+        # nothing, and `gbg docfix commit --finding` refused the repair it had just told the session to
+        # commit (GBGCloudPhysics, 2026-12-22: committed around the guard).
+        for file in unique(vcat(Runs.licence_of(f), commit_files(root, own[f.id])))
+            e = f.id * "\t" * file
+            e in licences || push!(licences, e)
+        end
         println(io, "run: ", f.id, verdict === Model.Verdict.MADE_WORSE ? " — the fix was judged worse" : " — the verifier believes the code is wrong",
                 isempty(own[f.id]) ? "" : "; the edit stays in the tree", ", and a question stands for the owner")
     end
-    return with(run; fixes = fixes, questions = questions)
+    return with(run; fixes = fixes, questions = questions, licences = licences)
 end
+
+# The files the commits changed, as git names them.
+commit_files(root::AbstractString, shas) =
+    unique([String(l) for sha in shas
+            for l in split(something(Git.run(root, "show", "--format=", "--name-only", sha), ""), '\n') if !isempty(strip(l))])
 
 # Whether a verifier's quote is in the current text: first in the text the verifier was shown, where the
 # stage wrote one (`shown`), then in a file the finding names. A quote written as two spans joined by
