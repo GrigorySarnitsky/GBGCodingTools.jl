@@ -4,6 +4,17 @@ Every tag has one entry: version, date, and MAJOR | MINOR | PATCH. Entries up to
 carry "instruments affected" and "rates comparable", which the 2.0.0 line drops: the instruments are
 being rebuilt, and nothing measures a recall rate any more.
 
+## 2.9.1 — 2026-12-22
+
+PATCH, on the owner's word of 2026-12-22, from GBGCloudPhysics' documentation review:
+
+- **A ruling on a verifier's question licenses the repair.** A question raised by a verdict
+  ("made worse", "the code looks wrong") now records the files a ruling would cover, as a parked
+  finding's question already did, so "fix it on my ruling" lets the repair past the change guard,
+  a formula change included. Before, the guard refused it as if no ruling existed.
+- **`gbg docfix commit --finding` reads the ruling after the run has closed**, from the run that
+  holds the question. Before, it read rulings only from an open run.
+
 ## 2.9.0 — 2026-12-20
 
 MINOR, on the owner's word of 2026-12-20, from GBGCloudPhysics' wiring rehearsal:
